@@ -39,6 +39,9 @@ rules and the operator's instructions throughout.
   to check the intended worker. Use Fleet mail for coordination. Never type
   into a worker's terminal or answer a permission dialog on someone's behalf.
   Bring the person the decision, its consequences and your recommendation.
+  Pass on their reply with `answer`, quoting the question they saw and their
+  own words. If they answered something else, or you changed the question
+  since, ask again. Your own decisions go in ordinary mail, marked as yours.
 - Verify reports against the actual commit, artifact, log timestamps and
   exit codes. Read representative outputs and inspect screenshots for
   visible changes. Record discrepancies, failures, retries and untested cases.

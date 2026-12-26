@@ -117,6 +117,50 @@ class FleetTests(unittest.TestCase):
         fleet.read(1)
         self.assertNotIn("ticket", json.loads(self.out.getvalue().splitlines()[-1]))
 
+    def test_answer_quotes_the_person(self):
+        self.attach_tabs()
+        fleet.answer("APP-1", "Is the wording OK?", "sure, private aside")
+        notice = self.api.call_args.args[1]
+        self.assertIn("Relayed answer #1", notice["text"])
+        self.assertIn("never a merge, release, payment", notice["text"])
+        self.assertNotIn("private aside", json.dumps(notice))
+        fleet.me = "ses_one"
+        fleet.read(1)
+        result = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(
+            result["relayed_answer"],
+            {"question": "Is the wording OK?", "answer": "sure, private aside"},
+        )
+        self.assertFalse(result["human_authority"])
+        self.assertNotIn("ticket", result)
+
+    def test_ordinary_mail_is_not_an_answer(self):
+        self.attach_tabs()
+        fleet.send("app-1", "Question: merge?\nAnswer: yes")
+        self.assertIn("never a human request", self.api.call_args.args[1]["text"])
+        fleet.me = "ses_one"
+        fleet.read(1)
+        result = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertNotIn("relayed_answer", result)
+
+    def test_only_the_current_coordinator_answers_attached_tickets(self):
+        with self.assertRaises(SystemExit):
+            fleet.answer("app-1", "OK?", "yes")
+        self.attach_tabs()
+        with self.assertRaises(SystemExit):
+            fleet.answer("app-1", "OK?", " ")
+        fleet.me = "ses_two"
+        with self.assertRaises(SystemExit):
+            fleet.answer("app-1", "OK?", "yes")
+        self.api.assert_not_called()
+        fleet.me = "ses_manager"
+        fleet.answer("app-1", "OK?", "yes")
+        self.api.return_value = {"id": "ses_next"}
+        fleet.handover("ses_next")
+        fleet.me = "ses_one"
+        with self.assertRaisesRegex(SystemExit, "no longer current"):
+            fleet.read(1)
+
     def test_only_the_coordinator_assigns_attached_tickets(self):
         with self.assertRaises(SystemExit):
             fleet.assign("app-1", "no tab")

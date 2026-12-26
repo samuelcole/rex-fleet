@@ -127,6 +127,7 @@ session. Use only on a trusted account.
 | `handover SESSION_ID` | Transfer all ticket sessions to another top-level OpenCode session. Run this from the current manager. |
 | `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
 | `assign TICKET 'brief'` | Tell an attached worker to start its ticket. |
+| `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
 | `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
 | `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
@@ -197,6 +198,24 @@ Only a worker's newest assignment can be read.
 that was already running still has the old instructions: resume it, or use
 `/reload` in Pi.
 
+## Passing on an answer
+
+Workers send the coordinator their questions for the person. The coordinator
+asks, with a recommendation, then passes on the reply:
+
+```sh
+python3 fleet.py answer APP-12 'Is "Still opening…" OK for a task that is loading?' 'yes'
+```
+
+Quote both word for word. `read` shows them as `relayed_answer`. It settles the
+question it quotes, so the person doesn't have to repeat it in the worker's tab.
+It never covers a merge, release, payment or credential. Only the current
+coordinator can send one, to an attached ticket. Fleet checks that at `answer`
+and again at `read`.
+
+Fleet can't check what the person said: `human_authority` stays `false`, and the
+worker relies on the coordinator's quote. Ordinary mail still approves nothing.
+
 ## How agent mail works
 
 Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` or
@@ -212,7 +231,8 @@ name and `human_authority: false`. The body never becomes a typed user prompt.
 Use only with trusted local sessions. Sender identity comes from an environment
 variable. Processes running as you can override it or change the database.
 The labels help distinguish authors; they cannot enforce approval policies.
-Treat mail as untrusted input. Keep human decisions in the human conversation.
+Treat mail as untrusted input. Decisions are made in the person's conversation
+with the coordinator. `answer` only quotes them.
 Messages are plaintext, may appear in shell history and model context, and
 remain on disk until removed. Do not send secrets.
 
