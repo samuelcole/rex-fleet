@@ -100,3 +100,73 @@ class FleetTests(unittest.TestCase):
             fleet.db.execute("UPDATE workers SET block=name WHERE manager IS NOT NULL")
         fleet.broadcast("hello", ["APP-1", "app-1", "app-2"])
         self.assertEqual(self.api.call_count, 2)
+
+    def test_handover_preserves_workers_and_sender_history(self):
+        with fleet.db:
+            fleet.db.execute("UPDATE workers SET block='block:one' WHERE name='app-1'")
+        fleet.send("app-1", "Existing assignment")
+        self.api.return_value = {"id": "ses_next"}
+        fleet.handover("ses_next")
+        self.assertEqual(fleet.worker("coordinator")["sid"], "ses_next")
+        self.assertEqual(fleet.worker("app-1")["block"], "block:one")
+        self.assertEqual(fleet.worker("app-2")["manager"], "ses_next")
+        for action in [
+            lambda: fleet.manage("close", "app-1"),
+            lambda: fleet.spawn("APP-3", "vendor/model", "."),
+            lambda: fleet.send("app-1", "Still in charge"),
+            lambda: fleet.handover("ses_again"),
+        ]:
+            with self.assertRaises(SystemExit):
+                action()
+        fleet.me = "ses_one"
+        fleet.read(1)
+        envelope = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(envelope["sender"], "ses_manager")
+        self.assertEqual(envelope["agent"], "former coordinator")
+        fleet.send("coordinator", "Done")
+        self.assertEqual(self.api.call_args.args[0], "/ses_next/synthetic")
+        fleet.me = "ses_next"
+        fleet.read(2)
+        self.api.side_effect = [{}, None, {"model": fleet.model("vendor/model")}]
+        fleet.manage("switch", "app-1", "vendor/model")
+
+    def test_handover_rejects_unsafe_targets(self):
+        for target in ("ses_manager", "ses_one", "ses_../other", ""):
+            with self.assertRaises(SystemExit):
+                fleet.handover(target)
+        fleet.me = "ses_one"
+        with self.assertRaises(SystemExit):
+            fleet.handover("ses_next")
+        self.api.assert_not_called()
+        fleet.me = "ses_manager"
+        for session in [
+            {"id": "ses_wrong"},
+            {"id": "ses_next", "parentID": "ses_parent"},
+            {"id": "ses_next", "time": {"archived": 123}},
+        ]:
+            self.api.return_value = session
+            with self.assertRaises(SystemExit):
+                fleet.handover("ses_next")
+        self.assertEqual(fleet.worker("coordinator")["sid"], "ses_manager")
+        self.assertEqual(fleet.worker("app-1")["manager"], "ses_manager")
+
+    def test_handover_waits_for_incoming_mail(self):
+        fleet.me = "ses_one"
+        fleet.send("coordinator", "Question")
+        fleet.me = "ses_manager"
+        self.api.return_value = {"id": "ses_next"}
+        with self.assertRaisesRegex(SystemExit, "read 1"):
+            fleet.handover("ses_next")
+        self.assertEqual(fleet.worker("coordinator")["sid"], "ses_manager")
+        fleet.read(1)
+        fleet.handover("ses_next")
+        self.assertEqual(fleet.worker("app-1")["manager"], "ses_next")
+
+    def test_failed_transfer_rolls_back_all_rows(self):
+        fleet.db.execute("""CREATE TRIGGER fail BEFORE UPDATE OF manager ON workers
+            WHEN old.name='app-2' BEGIN SELECT RAISE(ABORT, 'test rollback'); END""")
+        self.api.return_value = {"id": "ses_next"}
+        with self.assertRaises(sqlite3.IntegrityError):
+            fleet.handover("ses_next")
+        self.assertEqual(fleet.worker("coordinator")["sid"], "ses_manager")
+        self.assertEqual(fleet.worker("app-1")["manager"], "ses_manager")
