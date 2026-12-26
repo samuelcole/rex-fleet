@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Manage independent OpenCode ticket sessions in Rex."""
+"""Manage independent OpenCode, Pi or Claude Code sessions in Rex."""
 
 import argparse
 import json
@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS messages(
 CREATE TABLE IF NOT EXISTS assignments(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), request TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pi_sessions(
+  sid TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS claude_sessions(
   sid TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT NOT NULL);
 """
 
@@ -55,6 +57,10 @@ def is_pi(sid):
     return sid.startswith("pi_")
 
 
+def is_claude(sid):
+    return sid.startswith("claude_")
+
+
 def pi_call(sid, action, **params):
     from pi_bridge import request
 
@@ -72,20 +78,63 @@ def pi_new(name, ref, directory, manager):
     db.execute("INSERT INTO pi_sessions VALUES(?,?,?)", (sid, str(directory), ref))
 
 
+def claude_new(name, ref, directory, manager):
+    if not shutil.which("claude"):
+        raise SystemExit("Claude Code is not on PATH")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\[1m\])?", ref):
+        raise SystemExit("Use a Claude Code model such as opus or sonnet")
+    sid = "claude_" + str(uuid.uuid4())
+    db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
+    db.execute("INSERT INTO claude_sessions VALUES(?,?,?)", (sid, str(directory), ref))
+
+
+def claude_record(row):
+    from claude_bridge import launch
+
+    info = db.execute(
+        "SELECT * FROM claude_sessions WHERE sid=?", (row["sid"],)
+    ).fetchone()
+    block = launch(
+        state,
+        info,
+        fleet_name,
+        label(row["name"]),
+        rex_block(),
+        cmd,
+        bool(row["block"]),
+    )
+    db.execute("UPDATE workers SET block=? WHERE sid=?", (block, row["sid"]))
+    print(row["sid"], block)
+
+
+def claude_resume():
+    with ownership_lock():
+        row = worker("coordinator")
+        if not is_claude(row["sid"]):
+            raise SystemExit("This fleet does not use Claude Code")
+        claude_record(row)
+
+
+def claude_start(ref, directory):
+    start_local(ref, directory, claude_new, claude_resume)
+
+
 def pi_start(ref, directory):
+    start_local(ref, directory, pi_new, pi_resume)
+
+
+def start_local(ref, directory, create, resume):
     if fleet_name == "default":
-        raise SystemExit("Choose a named fleet with --fleet NAME for Pi")
+        raise SystemExit("Choose a named fleet with --fleet NAME")
     rex_block()
     path = Path(directory).resolve(strict=True)
     if not path.is_dir():
         raise SystemExit("Invalid directory")
     with ownership_lock():
         if db.execute("SELECT 1 FROM workers").fetchone():
-            raise SystemExit(
-                "Fleet already exists; use pi-resume for a stopped Pi manager"
-            )
-        pi_new("coordinator", ref, path, None)
-    pi_resume()
+            raise SystemExit("Fleet already exists; resume its manager instead")
+        create("coordinator", ref, path, None)
+    resume()
 
 
 def pi_record(row):
@@ -151,8 +200,8 @@ def ownership_lock():
 
 
 def handover(successor):
-    if is_pi(me):
-        raise SystemExit("Pi managers use pi-resume; handover is OpenCode only")
+    if is_pi(me) or is_claude(me):
+        raise SystemExit("Handover is OpenCode only; resume the existing manager")
     if not re.fullmatch(r"ses_[A-Za-z0-9_-]+", successor):
         raise SystemExit("Expected the successor's OpenCode session ID")
     with ownership_lock():
@@ -182,8 +231,8 @@ def handover(successor):
 
 
 def register(name, sid, manager):
-    if is_pi(sid):
-        raise SystemExit("Use pi-start for a new Pi fleet")
+    if is_pi(sid) or is_claude(sid):
+        raise SystemExit("Use pi-start or claude-start for a new fleet")
     if manager is None and name != "coordinator":
         raise SystemExit("Register coordinator once per fleet")
     with db:
@@ -203,7 +252,12 @@ def register(name, sid, manager):
 def attach(name):
     name = name.lower()
     row = worker(name)
-    if row["manager"] != me or (row["block"] and not is_pi(row["sid"])):
+    if row["manager"] != me:
+        raise SystemExit("Requires a worker you own")
+    if is_claude(row["sid"]):
+        claude_record(row)
+        return
+    if row["block"] and not is_pi(row["sid"]):
         raise SystemExit("Requires a detached worker you own")
     if is_pi(row["sid"]):
         pi_record(row)
@@ -250,7 +304,9 @@ def spawn(name, ref, directory):
             raise SystemExit("Only the coordinator creates ticket sessions")
         if db.execute("SELECT 1 FROM workers WHERE name=?", (name,)).fetchone():
             raise SystemExit("Ticket already registered; use attach if detached")
-        if is_pi(me):
+        if is_claude(me):
+            claude_new(name, ref, path, me)
+        elif is_pi(me):
             pi_new(name, ref, path, me)
         else:
             session = api(
@@ -277,6 +333,8 @@ def manage(action, name, ref=None):
     sid = row["sid"]
     if row["manager"] != me or me == sid:
         raise SystemExit("Requires an idle worker you own")
+    if is_claude(sid):
+        raise SystemExit("Use /model or /exit in the native Claude Code tab")
     if is_pi(sid):
         if not row["block"]:
             raise SystemExit("Attach this Pi worker first")
@@ -305,15 +363,23 @@ def manage(action, name, ref=None):
         db.execute("UPDATE workers SET block=NULL WHERE name=?", (name,))
 
 
-def delegation(ticket, sender, request):
-    """Return only the cited user turn and, for a short reply, its proposal."""
-    if not re.fullmatch(r"msg_[A-Za-z0-9_-]+", request):
-        raise SystemExit("Expected an OpenCode user message ID")
-    turns = (
+def history(sender):
+    if is_claude(sender):
+        from claude_bridge import context
+
+        return context(state, sender)
+    return (
         pi_call(sender, "context")
         if is_pi(sender)
         else api(f"/{sender}/message?order=desc&limit=100")
     )
+
+
+def delegation(ticket, sender, request):
+    """Return only the cited user turn and, for a short reply, its proposal."""
+    if not re.fullmatch(r"msg_[A-Za-z0-9_-]+", request):
+        raise SystemExit("Expected a user message ID")
+    turns = history(sender)
     match = re.compile(rf"(?<![\w-]){re.escape(ticket)}(?![\w-])", re.IGNORECASE)
     for index, turn in enumerate(turns):
         if turn.get("id") != request:
@@ -359,7 +425,7 @@ def notify(number):
         label = f"Ticket assignment #{number} from {name}"
         purpose = (
             "This is a coordinator assignment. Fleet read checks ownership and retrieves "
-            "the cited OpenCode user turn separately from the agent brief. Verify the "
+            "the cited user turn separately from the agent brief. Verify the "
             "user actually requested this ticket and check for later changes. If clear, "
             "start the delegated work under project rules without asking for a repeat "
             "in this tab. Stop on ambiguity. No merge, release or other privileged approval."
@@ -381,7 +447,11 @@ def notify(number):
         "delivery": "queue",
         "metadata": {"source": "agent", "sender": me, "mail": number},
     }
-    if is_pi(row["recipient"]):
+    if is_claude(row["recipient"]):
+        from claude_bridge import wake
+
+        wake(state, row["recipient"], number)
+    elif is_pi(row["recipient"]):
         pi_call(row["recipient"], "notice", notice=notice)
     else:
         api(f"/{row['recipient']}/synthetic", notice)
@@ -462,8 +532,16 @@ def status():
     if fleet_name != "default":
         print("Fleet:", fleet_name)
     active = None
+    claude_active = None
     for row in db.execute("SELECT * FROM workers"):
         sid = row["sid"]
+        if is_claude(sid):
+            from claude_bridge import active as sessions
+
+            if claude_active is None:
+                claude_active = sessions(cmd)
+            print(row["name"], sid, claude_active.get(sid, "offline"), row["block"])
+            continue
         if is_pi(sid):
             try:
                 info = pi_call(sid, "status")
@@ -503,9 +581,9 @@ def broadcast(text, names):
 
 
 def latest():
-    if not is_pi(me) or myself() != "coordinator":
-        raise SystemExit("Run latest from the Pi coordinator")
-    turns = pi_call(me, "context")
+    if myself() != "coordinator":
+        raise SystemExit("Run latest from the coordinator")
+    turns = [turn for turn in history(me) if turn["type"] == "user"]
     if not turns:
         raise SystemExit("No user message in the current branch")
     print(turns[0]["id"])
@@ -516,6 +594,8 @@ parser.add_argument("--fleet", default=os.getenv("REX_FLEET", "default"))
 commands = parser.add_subparsers(required=True)
 for action, fields, fn in [
     ("fleets", "", fleets),
+    ("claude-start", "model directory", claude_start),
+    ("claude-resume", "", claude_resume),
     ("pi-start", "model directory", pi_start),
     ("pi-resume", "", pi_resume),
     ("latest", "", latest),
@@ -547,18 +627,29 @@ if __name__ == "__main__":
         raise SystemExit
     fleet_name = args.fleet
     if (
-        os.getenv("REX_FLEET_PI_SESSION")
+        (os.getenv("REX_FLEET_PI_SESSION") or os.getenv("REX_FLEET_CLAUDE_SESSION"))
         and fleet_name != os.getenv("REX_FLEET")
-        and args.action not in ("status", "pi-start", "pi-resume")
+        and args.action
+        not in ("status", "pi-start", "pi-resume", "claude-start", "claude-resume")
     ):
-        parser.error("Use the Pi session's own fleet")
-    me = os.getenv("REX_FLEET_PI_SESSION") or os.getenv("OPENCODE_SESSION_ID")
-    if not me and args.fn not in (pi_start, pi_resume, status):
-        parser.error("Run from an OpenCode or Fleet Pi session's shell tool")
+        parser.error("Use the session's own fleet")
+    me = (
+        os.getenv("REX_FLEET_CLAUDE_SESSION")
+        or os.getenv("REX_FLEET_PI_SESSION")
+        or os.getenv("OPENCODE_SESSION_ID")
+    )
+    if not me and args.fn not in (
+        pi_start,
+        pi_resume,
+        claude_start,
+        claude_resume,
+        status,
+    ):
+        parser.error("Run from a registered session's shell tool")
     os.umask(0o077)
     state = registry(fleet_name, Path.home() / ".local/share/rex-fleet")
     if (
-        args.action not in ("pi-start", "register")
+        args.action not in ("pi-start", "claude-start", "register")
         and not (state / "fleet.sqlite3").exists()
     ):
         parser.error("Unknown fleet")

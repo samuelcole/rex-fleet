@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+import contextlib
+import io
 import json
 import os
 import sqlite3
@@ -6,13 +8,104 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
+import claude_bridge
 import fleet
 
 
 class NamedTests(unittest.TestCase):
+    def test_claude_hook_and_prompt_identity(self):
+        sid = "claude_" + str(uuid.uuid4())
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "fleets" / "trial"
+            transcript = Path(temp) / "fixture.jsonl"
+            submit = {
+                "session_id": sid[7:],
+                "hook_event_name": "UserPromptSubmit",
+                "transcript_path": str(transcript),
+                "prompt": "yes please",
+            }
+            claude_bridge.hook(state, sid, submit)
+            entries = [
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "Start APP-2?"}],
+                },
+                {"role": "user", "content": "yes please"},
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "content": "private"}],
+                },
+            ]
+            transcript.write_text(
+                "".join(
+                    json.dumps({"sessionId": sid[7:], "uuid": str(i), "message": msg})
+                    + "\n"
+                    for i, msg in enumerate(entries)
+                )
+            )
+            with patch.object(fleet, "state", state):
+                self.assertEqual(
+                    fleet.delegation("app-2", sid, "msg_1")["user_text"], "yes please"
+                )
+            claude_bridge.hook(state, sid, dict(submit, prompt="stop"))
+            self.assertEqual(claude_bridge.context(state, sid), [])
+            claude_bridge.wake(state, sid, 11)
+            reminder = io.StringIO()
+            with (
+                contextlib.redirect_stderr(reminder),
+                self.assertRaises(SystemExit) as result,
+            ):
+                claude_bridge.hook(
+                    state,
+                    sid,
+                    {"session_id": sid[7:], "hook_event_name": "SessionStart"},
+                )
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("--fleet trial read NUMBER", reminder.getvalue())
+            self.assertIn("11", reminder.getvalue())
+            self.assertNotIn("yes please", reminder.getvalue())
+
+    @patch.dict(os.environ, REX_BLOCK="block:root")
+    @patch("fleet.shutil.which", return_value="/bin/claude")
+    @patch("fleet.cmd")
+    @patch("fleet.api", side_effect=AssertionError("unexpected OpenCode call"))
+    def test_native_claude_manager_and_worker(self, api, cmd, which):
+        cmd.side_effect = [
+            [],
+            {"block_ids": ["b1"]},
+            [],
+            {"block_ids": ["b2"]},
+            [],
+            {"block_ids": ["b3"]},
+        ]
+        fleet.claude_start("opus", ".")
+        manager = cmd.call_args.args
+        self.assertIn("--session-id", manager)
+        self.assertIn(
+            "UserPromptSubmit",
+            json.loads(manager[manager.index("--settings") + 1])["hooks"],
+        )
+        fleet.me = fleet.worker("coordinator")["sid"]
+        fleet.spawn("app-2", "sonnet", ".")
+        worker = cmd.call_args.args
+        self.assertIn("release-6:app-2", worker)
+        self.assertNotIn(
+            "UserPromptSubmit",
+            json.loads(worker[worker.index("--settings") + 1])["hooks"],
+        )
+        with patch("claude_bridge.wake") as wake:
+            fleet.send("app-2", "private")
+            wake.assert_called_once_with(fleet.state, fleet.worker("app-2")["sid"], 1)
+        fleet.attach("app-2")
+        self.assertIn("--resume", cmd.call_args.args)
+        self.assertIn(fleet.worker("app-2")["sid"][7:], cmd.call_args.args)
+        with self.assertRaises(SystemExit):
+            fleet.manage("close", "app-2")
+
     def test_cli_isolation(self):
         with tempfile.TemporaryDirectory() as home:
 

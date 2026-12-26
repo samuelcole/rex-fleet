@@ -1,7 +1,7 @@
 # Rex Fleet
 
-Run one session per ticket, each in its own Rex tab. Choose OpenCode or
-experimental Pi for each fleet. A manager session
+Run one session per ticket, each in its own Rex tab. Choose OpenCode,
+native Claude Code or Pi for each fleet. A manager session
 can assign work, switch a worker's model, and receive replies. You can open
 any tab to read the conversation or take over.
 
@@ -66,6 +66,32 @@ worker commands too; a shared OpenCode service may not inherit a tab's
 environment. Fleet names use 1–32 lowercase letters, digits or hyphens,
 starting with a letter. Fleets share the OS account and machine resources.
 Coordinate worktrees, issue claims and builds across fleets yourself.
+
+## Try a native Claude Code fleet (experimental)
+
+With Claude Code already on PATH, run this in a Rex shell:
+
+```sh
+python3 /path/to/fleet.py --fleet trial-claude claude-start opus "$PWD"
+```
+
+The new tab runs Claude Code directly. Its `spawn APP-12 sonnet DIRECTORY`
+opens another native Claude Code tab. Use `latest` in the manager session
+and `assign APP-12 MESSAGE_ID BRIEF` to delegate. Fleet uses session-scoped
+`--settings` hooks, leaving global settings alone. `UserPromptSubmit` stores
+the transcript path and a digest of the manager's prompt locally. Fleet reads
+the latest matching user turn from the transcript when checking an assignment.
+If the transcript hasn't caught up, retry after the turn is recorded. Use
+plain text requests; attachments and tool outputs are excluded.
+
+This requires Claude Code with `claude agents --json` and `asyncRewake`
+hooks enabled. A background hook waits on a local socket for up to 24 hours
+from session start or the last completed turn. It sends mail numbers as a
+system reminder. If hooks are disabled or the listener expires, check `status`
+and `read` manually. A queued notice doesn't prove the agent saw it.
+Use `/model` and `/exit` in the Claude Code tab. Use `claude-resume` for a
+stopped manager and `attach APP-12` for a stopped worker with saved history.
+Claude Code permissions, trust prompts and model costs still apply.
 
 ## Try an all-Pi fleet (experimental)
 
@@ -172,7 +198,7 @@ agent-authored. All project approval gates still apply.
 
 Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` or
 `~/.local/share/rex-fleet/fleets/NAME/fleet.sqlite3`. It queues a synthetic
-OpenCode notification or a Pi custom message such as `Agent mail #7 from app-12`.
+OpenCode notification, a Claude Code hook reminder or a Pi custom message.
 OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
 read the body separately. The envelope includes the sender session, agent
