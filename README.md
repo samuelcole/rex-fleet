@@ -113,8 +113,8 @@ without editing files. The manager uses `spawn`, then `assign`. Use
 `attach` use the same CLI as OpenCode. Pi must be running to receive custom
 messages. After a failed delivery, attach the stopped ticket or run
 `--fleet trial pi-resume` for the stopped manager, then retry with `notify`
-from the original sender. That works until the mail is read. Switching sessions inside Pi disconnects the bridge. Manager
-handover is OpenCode-only. The Pi extension uses a local Unix socket;
+from the original sender. That works until the mail is read. Switching
+sessions inside Pi disconnects the bridge. Manager handover is OpenCode-only. The Pi extension uses a local Unix socket;
 other programs under your account can impersonate a sender or control a
 session. Use only on a trusted account.
 

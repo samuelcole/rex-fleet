@@ -99,7 +99,9 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   reply("aborted");
   await request("read", { mail: 9 });
   idle = true;
+  assert.match((await request("close")).error, /busy/);
   tick();
+  assert.equal((await request("status")).result.idle, true);
   tick();
   assert.equal(sent.length, 3);
   assert.equal(sent[2][0].content, "Read 8");

@@ -64,7 +64,8 @@ export default function fleet(pi) {
     }));
     async function handle(msg) {
       if (msg.sid !== sid || msg.fleet !== fleet) throw Error("Fleet or session mismatch");
-      const idle = ctx.isIdle() && !ctx.hasPendingMessages();
+      // Mail still waiting here will start a run, so don't close or switch yet.
+      const idle = ctx.isIdle() && !ctx.hasPendingMessages() && !held.size && !offered.size;
       switch (msg.action) {
         case "status":
           return { idle, model: ctx.model && `${ctx.model.provider}/${ctx.model.id}` };
