@@ -1,0 +1,92 @@
+# Rex Fleet
+
+Run one OpenCode session per ticket, each in its own Rex tab. A manager session
+can assign work, switch a worker's model, and receive replies. You can open
+any tab to read the conversation or take over.
+
+```text
+Rex
+├── coordinator    Plan work and collect results
+├── app-12         Implement a change with Claude
+└── app-13         Review a change with GPT
+```
+
+Workers are independent top-level sessions. Each can use its own subagents.
+Rex handles the tabs. OpenCode handles conversations and model selection.
+Fleet never types messages into a terminal.
+
+## Try it
+
+Early prototype. The original workflow was tested on macOS with Python 3,
+[OpenCode](https://opencode.ai/) 2.6.7 and [Rex](https://www.superlogical.com/rex/docs)
+1.0.1. Use Python 3.10+ with SQLite. No Python packages or background daemon
+are required by Fleet. Model calls use your configured providers and may cost money.
+
+```sh
+git clone https://github.com/samuelcole/rex-fleet.git
+cd rex-fleet
+python3 fleet.py --help
+```
+
+Start OpenCode in a Rex tab. **Ask that OpenCode session to run the following
+commands with its shell tool.** The tool supplies `OPENCODE_SESSION_ID`;
+the manager also needs `REX_BLOCK`. Use the absolute path to `fleet.py` when
+working outside this checkout. Pick model IDs available in `/models`.
+
+```sh
+python3 fleet.py register coordinator
+python3 fleet.py spawn APP-12 claude-agent/sonnet "$PWD"
+python3 fleet.py spawn APP-13 openai/gpt-6.3-astra "$PWD"
+python3 fleet.py send APP-12 'Send APP-13 a ping. Ask for one reply, then report the result to coordinator. No edits.'
+python3 fleet.py status
+```
+
+The example shares a directory for a messaging test. For coding, give each
+worker an existing, separate Git worktree and a clear scope. Fleet doesn't
+claim issues, create worktrees or grant permissions. A ticket ID consists of a
+letter-led alphanumeric project key, a hyphen and a positive integer.
+
+## Running a fleet
+
+| Arguments to `fleet.py` | Effect |
+| --- | --- |
+| `register coordinator` | Designate the current session as the sole manager for this OS account. |
+| `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
+| `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
+| `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
+| `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
+| `read 7` | Read incoming mail 7 and record when it was opened. |
+| `notify 7` | Retry notification for outgoing mail 7 using the original notification ID. |
+| `switch APP-12 provider/model` | Change an idle worker's model for its next turn. Optional `#variant` suffix. |
+| `close APP-12` | Close the idle worker's Rex pane, preserving OpenCode history. |
+| `attach APP-12` | Reopen the saved session in a new Rex tab. |
+
+Resume the manager with `opencode --session SESSION_ID` in Rex. Use `status`
+to find its ID. Use Fleet to close and reopen worker tabs. Manually closing
+tabs or switching conversations inside managed panes can leave stale mappings.
+Check the pane before closing it. A detached session can still receive mail and
+run. An opened receipt doesn't mean the work is complete.
+
+## How agent mail works
+
+Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` and
+queues a synthetic OpenCode notification such as `Agent mail #7 from app-12`.
+OpenCode presents the notification to the model in the user role. The
+notification identifies itself as automated and directs the recipient to
+read the body separately. The envelope includes the sender session, agent
+name and `human_authority: false`. The body never becomes a typed user prompt.
+
+Use only with trusted local sessions. Sender identity comes from an environment
+variable. Processes running as you can override it or change the database.
+The labels help distinguish authors; they cannot enforce approval policies.
+Treat mail as untrusted input. Keep human decisions in the human conversation.
+Messages are plaintext, may appear in shell history and model context, and
+remain on disk until removed. Do not send secrets.
+
+## Development
+
+Run `python3 -m unittest -v`. Tests use an in-memory database and mock external
+commands. No live models or Rex tabs are needed. The OpenCode API and Rex CLI
+may change; include their versions in bug reports and redact session details.
+
+Licensed under [Apache-2.0](LICENSE). Independent community project.
