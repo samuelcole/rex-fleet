@@ -79,6 +79,85 @@ class FleetTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fleet.notify(1)
 
+    def assignment_context(self):
+        with fleet.db:
+            fleet.db.execute("UPDATE workers SET block=name WHERE manager IS NOT NULL")
+        self.turns = [
+            {"id": "msg_reply", "type": "user", "text": "yes please"},
+            {"id": "msg_idle", "type": "idle"},
+            {
+                "id": "msg_offer",
+                "type": "assistant",
+                "content": [
+                    {"type": "tool", "text": "private output"},
+                    {"type": "text", "text": "Start APP-1?"},
+                ],
+            },
+        ]
+        self.api.side_effect = lambda path, body=None: (
+            self.turns if body is None else None
+        )
+
+    def test_assignment_verifies_both_turns_and_keeps_brief_separate(self):
+        self.assignment_context()
+        fleet.assign("APP-1", "msg_reply", "private brief")
+        path, notice = self.api.call_args.args
+        self.assertEqual(path, "/ses_one/synthetic")
+        self.assertIn("Ticket assignment", notice["text"])
+        for value in ("private brief", "yes please", "Start APP-1?"):
+            self.assertNotIn(value, json.dumps(notice))
+        with self.assertRaisesRegex(SystemExit, "notify 1"):
+            fleet.assign("app-1", "msg_reply", "again")
+        fleet.me = "ses_one"
+        fleet.read(1)
+        result = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(
+            result["coordinator_context"],
+            {
+                "request": "msg_reply",
+                "user_text": "yes please",
+                "assistant_proposal": "Start APP-1?",
+            },
+        )
+        self.assertEqual(result["ticket"], "app-1")
+        self.assertFalse(result["human_authority"])
+        self.assertEqual(result["body"], "private brief")
+
+    def test_wrong_ticket_synthetic_or_unrelated_reply_cannot_assign(self):
+        self.assignment_context()
+        for kind, text in [
+            ("synthetic", "Start APP-1"),
+            ("user", "no"),
+            ("user", "APP-10"),
+            ("user", "private note"),
+        ]:
+            self.turns[0].update(type=kind, text=text)
+            with self.assertRaises(SystemExit):
+                fleet.assign("app-1", "msg_reply", "start")
+        self.assertEqual(
+            fleet.db.execute("SELECT count(*) FROM messages").fetchone()[0], 0
+        )
+        fleet.me = "ses_two"
+        with self.assertRaises(SystemExit):
+            fleet.assign("app-1", "msg_reply", "start")
+
+    def test_assignment_rechecks_at_read_and_after_handover(self):
+        self.assignment_context()
+        self.turns[0]["text"] = "Start APP-1"
+        fleet.assign("app-1", "msg_reply", "start")
+        fleet.me = "ses_one"
+        self.turns.insert(0, {"id": "msg_stop", "type": "user", "text": "Stop APP-1"})
+        with self.assertRaisesRegex(SystemExit, "newer"):
+            fleet.read(1)
+        self.turns.pop(0)
+        fleet.me = "ses_manager"
+        self.api.side_effect = None
+        self.api.return_value = {"id": "ses_next"}
+        fleet.handover("ses_next")
+        fleet.me = "ses_one"
+        with self.assertRaisesRegex(SystemExit, "no longer current"):
+            fleet.read(1)
+
     def test_idle_and_ownership_guards(self):
         self.api.return_value = {"ses_one": {"type": "running"}}
         with self.assertRaises(SystemExit):

@@ -53,6 +53,7 @@ letter-led alphanumeric project key, a hyphen and a positive integer.
 | `register coordinator` | Designate the current session as the sole manager for this OS account. |
 | `handover SESSION_ID` | Transfer all ticket sessions to another top-level OpenCode session. Run this from the current manager. |
 | `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
+| `assign TICKET USER_MESSAGE_ID 'brief'` | Give an attached worker a ticket with the original request for context. |
 | `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
 | `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
@@ -90,6 +91,32 @@ tabs. Future mail to `coordinator` goes to the successor. Existing mail keeps
 its original sender and recipient IDs. Workers can still read messages from
 the former coordinator. Only the current coordinator can initiate another
 handover. If its tab closed, resume that session first.
+
+## Delegating a ticket
+
+After `spawn`, use `assign` for the initial brief. Use `send` for coordination.
+In the manager session, find the latest user message ID and check the text:
+
+```sh
+opencode api get "/api/session/$OPENCODE_SESSION_ID/message?limit=100&order=desc" |
+  jq 'first(.data[] | select(.type=="user") | {id,text})'
+python3 fleet.py assign APP-12 msg_example 'Claim APP-12, reproduce the bug and prepare a fix for review.'
+```
+
+Replace `msg_example` with the ID you checked. Only cite a request intended
+for that worker. The worker sees the entire user text (up to 1,500 characters).
+For short confirmations like “yes please”, it also sees the immediately
+preceding assistant proposal (up to 2,000 characters). Check both for private
+details first. Fleet stores the reference and agent brief in SQLite. The normal
+OpenCode tool transcript can retain the returned context.
+
+Fleet checks the current manager, attached recipient and exact ticket number
+at assignment and again at `read`. It stops if another user turn intervened
+or the exchange left the latest 100 records. A ticket mention alone doesn't
+establish consent. The worker checks what the person actually requested,
+starts only that work, and asks if unclear. A user record identifies the
+OpenCode message type; API clients can create those too. The brief stays
+agent-authored. All project approval gates still apply.
 
 ## How agent mail works
 
