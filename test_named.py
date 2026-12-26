@@ -209,9 +209,11 @@ class NamedTests(unittest.TestCase):
         self.addCleanup(process.kill)
         cmd.return_value = {"child": {"pid": process.pid}}
 
-        with patch.object(fleet, "exit_timeout", 0.1):
-            with self.assertRaisesRegex(SystemExit, "still running"):
-                fleet.manage("close", "app-1")
+        with (
+            patch.object(fleet, "exit_timeout", 0.1),
+            self.assertRaisesRegex(SystemExit, "still running"),
+        ):
+            fleet.manage("close", "app-1")
         self.assertEqual(fleet.worker("app-1")["block"], "block:pi")
 
         def close(*args):
