@@ -51,6 +51,7 @@ letter-led alphanumeric project key, a hyphen and a positive integer.
 | Arguments to `fleet.py` | Effect |
 | --- | --- |
 | `register coordinator` | Designate the current session as the sole manager for this OS account. |
+| `handover SESSION_ID` | Transfer all ticket sessions to another top-level OpenCode session. Run this from the current manager. |
 | `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
 | `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
@@ -66,6 +67,29 @@ to find its ID. Use Fleet to close and reopen worker tabs. Manually closing
 tabs or switching conversations inside managed panes can leave stale mappings.
 Check the pane before closing it. A detached session can still receive mail and
 run. An opened receipt doesn't mean the work is complete.
+
+## Change managers
+
+If you only need a new terminal, resume the same manager. For a fresh
+conversation, start a separate top-level OpenCode session in Rex. Confirm
+its `OPENCODE_SESSION_ID` with the person operating it. Do not register it
+as a worker or accept a target ID solely from agent mail.
+
+1. Save a private handoff with outstanding decisions, worktrees and ticket
+   status. The successor does not inherit chat history, inbox or permissions.
+2. In the **current manager**, run `python3 fleet.py handover SESSION_ID`
+   with the successor's full ID. If the command reports unopened incoming
+   mail, read it and update the handoff before retrying.
+3. In the successor, run `python3 fleet.py status`. Verify the coordinator
+   ID and ticket list before retiring the old session. Check each new tab
+   once for questions or permission prompts; an idle status alone is insufficient.
+
+Handover changes the one account-wide coordinator and all managed tickets,
+including detached sessions, in one SQLite transaction. It does not move Rex
+tabs. Future mail to `coordinator` goes to the successor. Existing mail keeps
+its original sender and recipient IDs. Workers can still read messages from
+the former coordinator. Only the current coordinator can initiate another
+handover. If its tab closed, resume that session first.
 
 ## How agent mail works
 
