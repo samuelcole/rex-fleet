@@ -119,17 +119,17 @@ class FleetTests(unittest.TestCase):
 
     def test_answer_quotes_the_person(self):
         self.attach_tabs()
-        fleet.answer("APP-1", "Is the wording OK?", "sure, private aside")
+        fleet.answer("APP-1", "Is the wording OK?", "sure, go ahead")
         notice = self.api.call_args.args[1]
         self.assertIn("Relayed answer #1", notice["text"])
         self.assertIn("never approves a PR, merge", notice["text"])
-        self.assertNotIn("private aside", json.dumps(notice))
+        self.assertNotIn("sure, go ahead", json.dumps(notice))
         fleet.me = "ses_one"
         fleet.read(1)
         result = json.loads(self.out.getvalue().splitlines()[-1])
         self.assertEqual(
             result["relayed_answer"],
-            {"question": "Is the wording OK?", "answer": "sure, private aside"},
+            {"question": "Is the wording OK?", "answer": "sure, go ahead"},
         )
         self.assertIn("never approves a PR, merge", result["answer_scope"])
         self.assertFalse(result["human_authority"])

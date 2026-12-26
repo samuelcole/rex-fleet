@@ -207,7 +207,9 @@ asks, with a recommendation, then passes on the reply:
 python3 fleet.py answer APP-12 'Is "Still opening…" OK for a task that is loading?' 'yes'
 ```
 
-Quote both word for word. `read` shows them as `relayed_answer`. It settles the
+Quote both word for word, but only the part that answers the question: leave
+out anything private. Put `--` before the ticket if the text starts with a dash.
+`read` shows them as `relayed_answer`. It settles the
 question it quotes, so the person doesn't have to repeat it in the worker's tab.
 It never approves a PR, merge, release, payment or credential. Only the current
 coordinator can send one, to an attached ticket. Fleet checks that at `answer`
