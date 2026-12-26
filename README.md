@@ -1,6 +1,7 @@
 # Rex Fleet
 
-Run one OpenCode session per ticket, each in its own Rex tab. A manager session
+Run one session per ticket, each in its own Rex tab. Choose OpenCode or
+experimental Pi for each fleet. A manager session
 can assign work, switch a worker's model, and receive replies. You can open
 any tab to read the conversation or take over.
 
@@ -12,7 +13,7 @@ Rex
 ```
 
 Workers are independent top-level sessions. Each can use its own subagents.
-Rex handles the tabs. OpenCode handles conversations and model selection.
+Rex handles the tabs. The selected harness handles conversations and model selection.
 Fleet never types messages into a terminal.
 
 ## Try it
@@ -46,11 +47,60 @@ worker an existing, separate Git worktree and a clear scope. Fleet doesn't
 claim issues, create worktrees or grant permissions. A ticket ID consists of a
 letter-led alphanumeric project key, a hyphen and a positive integer.
 
+## Separate fleets
+
+Omitting `--fleet` keeps the original `default` fleet and database. To use
+another fleet, put `--fleet release-6` before the command, or set `REX_FLEET`.
+Run `python3 fleet.py fleets` to list local names. Use a separate manager
+session for each fleet. For example, from a fresh OpenCode session:
+
+```sh
+python3 fleet.py --fleet release-6 register coordinator
+python3 fleet.py --fleet release-6 spawn APP-12 openai/gpt-6.3-astra "$PWD"
+python3 fleet.py --fleet release-6 status
+```
+
+Named fleets have separate SQLite files, mail numbers, ownership and ticket
+names. Tabs use labels like `release-6:app-12`. Use the explicit fleet flag in
+worker commands too; a shared OpenCode service may not inherit a tab's
+environment. Fleet names use 1–32 lowercase letters, digits or hyphens,
+starting with a letter. Fleets share the OS account and machine resources.
+Coordinate worktrees, issue claims and builds across fleets yourself.
+
+## Try an all-Pi fleet (experimental)
+
+With Pi already on PATH, run this from a Rex shell in the project. Substitute
+a model configured in Pi (`pi --list-models`):
+
+```sh
+python3 /path/to/fleet.py --fleet trial pi-start openai/gpt-5.4-mini "$PWD"
+```
+
+This opens the `trial:coordinator` tab. Every worker it spawns uses Pi.
+The extension loads with `--extension` just for these sessions. There is no
+global installation. Keep the checkout available. Check the new tab for
+trust prompts. To test, ask the manager to start APP-12 and report back
+without editing files. The manager uses `spawn`, then `latest` to get the
+current interactive request ID for `assign`. The request must still be on
+the active branch and match the last interactive input in this process;
+RPC and extension inputs are excluded. Use `provider/model` without a
+variant. Ordinary Pi setup, tools, permissions and provider charges apply.
+
+`status`, `send`, `read`, `broadcast`, `notify`, `switch`, `close` and
+`attach` use the same CLI as OpenCode. Pi must be running to receive custom
+messages. After a failed delivery, attach the stopped ticket or run
+`--fleet trial pi-resume` for the stopped manager, then retry with `notify`
+from the original sender. Duplicate notices are suppressed within one Pi
+process. Switching sessions inside Pi disconnects the bridge. Manager
+handover is OpenCode-only. The Pi extension uses a local Unix socket;
+other programs under your account can impersonate a sender or control a
+session. Use only on a trusted account.
+
 ## Running a fleet
 
 | Arguments to `fleet.py` | Effect |
 | --- | --- |
-| `register coordinator` | Designate the current session as the sole manager for this OS account. |
+| `register coordinator` | Designate the current OpenCode session as the manager for this fleet. |
 | `handover SESSION_ID` | Transfer all ticket sessions to another top-level OpenCode session. Run this from the current manager. |
 | `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
 | `assign TICKET USER_MESSAGE_ID 'brief'` | Give an attached worker a ticket with the original request for context. |
@@ -85,7 +135,7 @@ as a worker or accept a target ID solely from agent mail.
    ID and ticket list before retiring the old session. Check each new tab
    once for questions or permission prompts; an idle status alone is insufficient.
 
-Handover changes the one account-wide coordinator and all managed tickets,
+Handover changes the selected fleet's coordinator and all its managed tickets,
 including detached sessions, in one SQLite transaction. It does not move Rex
 tabs. Future mail to `coordinator` goes to the successor. Existing mail keeps
 its original sender and recipient IDs. Workers can still read messages from
@@ -120,8 +170,9 @@ agent-authored. All project approval gates still apply.
 
 ## How agent mail works
 
-Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` and
-queues a synthetic OpenCode notification such as `Agent mail #7 from app-12`.
+Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` or
+`~/.local/share/rex-fleet/fleets/NAME/fleet.sqlite3`. It queues a synthetic
+OpenCode notification or a Pi custom message such as `Agent mail #7 from app-12`.
 OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
 read the body separately. The envelope includes the sender session, agent
@@ -136,8 +187,8 @@ remain on disk until removed. Do not send secrets.
 
 ## Development
 
-Run `python3 -m unittest -v`. Tests use an in-memory database and mock external
-commands. No live models or Rex tabs are needed. The OpenCode API and Rex CLI
+Run `python3 -m unittest -v` and `node --test test-pi.mjs`. Tests use isolated
+databases and a local socket. No live models or Rex tabs are needed. The OpenCode API and Rex CLI
 may change; include their versions in bug reports and redact session details.
 
 Licensed under [Apache-2.0](LICENSE). Independent community project.
