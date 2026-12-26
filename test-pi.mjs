@@ -110,8 +110,16 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   handlers.session_compact();
   reply("toolUse");
   assert.equal(step().entries[1].content, "Read 10");
+  reply("length");
+  assert.equal(step(), undefined);
   reply("stop");
   idle = true;
   tick();
   assert.equal(sent.length, 3);
+  // A retry works until the mail is read.
+  await send(10);
+  assert.equal(sent.length, 4);
+  await request("read", { mail: 10 });
+  await send(10);
+  assert.equal(sent.length, 4);
 });

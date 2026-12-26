@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
-  const seen = new Set();
+  // Only reading mail settles it. Until then notify can send its notice again.
+  const read = new Set();
   // Notices wait here until a step ends or Pi is idle. Mail read meanwhile is dropped.
   const held = new Map();
   // Added after a step, until the model has answered with them in view.
@@ -44,7 +45,8 @@ export default function fleet(pi) {
   });
   pi.on("message_end", event => {
     const { role, stopReason } = event.message;
-    if (role === "assistant" && !["aborted", "error"].includes(stopReason)) offered.clear();
+    // Pi may discard and retry a reply that ended any other way.
+    if (role === "assistant" && ["stop", "toolUse"].includes(stopReason)) offered.clear();
   });
   pi.on("session_start", async (_, ctx) => {
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
@@ -68,8 +70,7 @@ export default function fleet(pi) {
           return { idle, model: ctx.model && `${ctx.model.provider}/${ctx.model.id}` };
         case "notice": {
           const { mail } = msg.notice.metadata;
-          if (!seen.has(mail)) {
-            seen.add(mail);
+          if (!read.has(mail) && !offered.has(mail)) {
             held.set(mail, msg.notice);
             if (ctx.isIdle()) deliver();
             // Poll: Pi has no single event for the end of both runs and manual compaction.
@@ -78,7 +79,7 @@ export default function fleet(pi) {
           return true;
         }
         case "read":
-          seen.add(msg.mail);
+          read.add(msg.mail);
           held.delete(msg.mail);
           offered.delete(msg.mail);
           return true;
