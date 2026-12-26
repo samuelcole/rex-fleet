@@ -51,6 +51,26 @@ worker an existing, separate Git worktree and a clear scope. Fleet doesn't
 claim issues, create worktrees or grant permissions. A ticket ID consists of a
 letter-led alphanumeric project key, a hyphen and a positive integer.
 
+## Use the agent skill
+
+The [rex-fleet skill](skills/rex-fleet/SKILL.md) teaches an agent to find an
+existing coordinator, start or resume one, and manage tickets. Starting a
+fleet alone assigns no work.
+
+For Pi or another harness that reads `~/.agents/skills`, review the skill,
+then run this from the root of a trusted Rex Fleet checkout:
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/rex-fleet" "$HOME/.agents/skills/"
+```
+
+Keep the checkout in place. The link follows updates to this checkout.
+Reload skills (`/reload` in Pi) or start a new session in your project and
+ask it to check a named fleet. For other harnesses, link the same directory
+in their skills folder or point the agent at `skills/rex-fleet/SKILL.md`.
+This doesn't install a harness or start any sessions.
+
 ## Separate fleets
 
 Omitting `--fleet` keeps the original `default` fleet and database. To use
