@@ -53,9 +53,11 @@ doesn't make the launching shell its manager. Don't rename the Rex session.
 ## Coordinate tickets
 
 Read the [manager checklist](../../MANAGER.md) before dispatch or handover.
-Check existing claims, worktrees and open changes. Reserve shared resources;
-serialize heavy builds and tests when they would compete. Give each coding
-ticket its own worktree. Agree who owns the claim before assigning it.
+Check claims, worktrees and open changes. Give each coding ticket a worktree
+and a claim owner. Before dispatch, [plan which changes to verify together](../../MANAGER.md#compose-changes-before-expensive-checks).
+For compatible tickets, let workers run focused checks and hand off commits;
+the manager runs expensive shared checks once on the combined PR head.
+Reserve resources for any runs that must stay separate.
 
 1. Set `ticket`, `model`, `worktree` (absolute path) and `brief`. Include
    scope, dependencies, acceptance checks and where to stop. Keep secrets out.
