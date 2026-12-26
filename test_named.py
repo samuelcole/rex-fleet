@@ -103,8 +103,30 @@ class NamedTests(unittest.TestCase):
         fleet.attach("app-2")
         self.assertIn("--resume", cmd.call_args.args)
         self.assertIn(fleet.worker("app-2")["sid"][7:], cmd.call_args.args)
+        session = {
+            "sessionId": fleet.worker("app-2")["sid"][7:],
+            "pid": 42,
+            "status": "idle",
+        }
+        cmd.side_effect = [
+            [dict(session, status="running")],
+            [session],
+            {"child": {"pid": 43}},
+            [session],
+            {"child": {"pid": 42}},
+            [],
+            {"block_ids": ["b4"]},
+        ]
         with self.assertRaises(SystemExit):
             fleet.manage("close", "app-2")
+        with self.assertRaises(SystemExit):
+            fleet.manage("close", "app-2")
+        with patch("fleet.subprocess.run") as run:
+            fleet.manage("close", "app-2")
+            run.assert_called_once_with(["rex", "block", "close", "b3"], check=True)
+        self.assertIsNone(fleet.worker("app-2")["block"])
+        fleet.attach("app-2")
+        self.assertIn("--resume", cmd.call_args.args)
 
     def test_cli_isolation(self):
         with tempfile.TemporaryDirectory() as home:

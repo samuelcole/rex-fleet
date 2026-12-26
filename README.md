@@ -16,6 +16,10 @@ Workers are independent top-level sessions. Each can use its own subagents.
 Rex handles the tabs. The selected harness handles conversations and model selection.
 Fleet never types messages into a terminal.
 
+**Managing a fleet?** Read the [manager checklist](MANAGER.md) on startup
+and handover. It covers assignments, permissions, shared resources, checking
+results and closing finished tabs.
+
 ## Try it
 
 Early prototype. The original workflow was tested on macOS with Python 3,
@@ -89,7 +93,8 @@ hooks enabled. A background hook waits on a local socket for up to 24 hours
 from session start or the last completed turn. It sends mail numbers as a
 system reminder. If hooks are disabled or the listener expires, check `status`
 and `read` manually. A queued notice doesn't prove the agent saw it.
-Use `/model` and `/exit` in the Claude Code tab. Use `claude-resume` for a
+Use `/model` in the Claude Code tab. Fleet can close an idle worker when
+Claude Code and Rex report the same process ID. Use `claude-resume` for a
 stopped manager and `attach APP-12` for a stopped worker with saved history.
 Claude Code permissions, trust prompts and model costs still apply.
 
@@ -136,7 +141,7 @@ session. Use only on a trusted account.
 | `read 7` | Read incoming mail 7 and record when it was opened. |
 | `notify 7` | Retry notification for outgoing mail 7 using the original notification ID. |
 | `switch APP-12 provider/model` | Change an idle worker's model for its next turn. Optional `#variant` suffix. |
-| `close APP-12` | Close the idle worker's Rex pane, preserving OpenCode history. |
+| `close APP-12` | Close an idle managed worker, preserving session history. |
 | `attach APP-12` | Reopen the saved session in a new Rex tab. |
 
 Resume the manager with `opencode --session SESSION_ID` in Rex. Use `status`
@@ -144,6 +149,19 @@ to find its ID. Use Fleet to close and reopen worker tabs. Manually closing
 tabs or switching conversations inside managed panes can leave stale mappings.
 Check the pane before closing it. A detached session can still receive mail and
 run. An opened receipt doesn't mean the work is complete.
+
+## Closing finished workers
+
+Managers close finished worker tabs without waiting for another request.
+`read` includes this reminder with mail from an attached worker in every
+harness. The manager checks the handoff, saved work and evidence, released
+claim and stopped jobs. Confirm the session is idle, inspect the pane for
+questions or permission dialogs, and match the ticket label and block ID
+immediately before running `close TICKET`. Verify the tab is gone. Leave
+uncertain cases open. Never close personal or manager tabs.
+
+Reading mail never closes a tab. A message saying “done” or an idle status
+alone cannot establish that the worker has finished.
 
 ## Change managers
 

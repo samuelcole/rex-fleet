@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS pi_sessions(
   sid TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS claude_sessions(
   sid TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS claude_started(sid TEXT PRIMARY KEY);
 """
 
 
@@ -101,8 +102,14 @@ def claude_record(row):
         label(row["name"]),
         rex_block(),
         cmd,
-        bool(row["block"]),
+        bool(
+            row["block"]
+            or db.execute(
+                "SELECT 1 FROM claude_started WHERE sid=?", (row["sid"],)
+            ).fetchone()
+        ),
     )
+    db.execute("INSERT OR IGNORE INTO claude_started VALUES(?)", (row["sid"],))
     db.execute("UPDATE workers SET block=? WHERE sid=?", (block, row["sid"]))
     print(row["sid"], block)
 
@@ -334,7 +341,24 @@ def manage(action, name, ref=None):
     if row["manager"] != me or me == sid:
         raise SystemExit("Requires an idle worker you own")
     if is_claude(sid):
-        raise SystemExit("Use /model or /exit in the native Claude Code tab")
+        if action != "close":
+            raise SystemExit("Use /model in the native Claude Code tab")
+        if not row["block"]:
+            raise SystemExit("Already detached")
+        matches = [
+            item
+            for item in cmd("claude", "agents", "--json")
+            if item.get("sessionId") == sid[7:]
+        ]
+        if len(matches) != 1 or matches[0].get("status") != "idle":
+            raise SystemExit("Cannot confirm an idle Claude Code session")
+        child = cmd("rex", "block", "call", "-b", row["block"], "process")["child"]
+        if not child or not child.get("pid") or child["pid"] != matches[0].get("pid"):
+            raise SystemExit("Claude Code process does not match the Rex pane")
+        subprocess.run(["rex", "block", "close", row["block"]], check=True)
+        db.execute("INSERT OR IGNORE INTO claude_started VALUES(?)", (sid,))
+        db.execute("UPDATE workers SET block=NULL WHERE sid=?", (sid,))
+        return
     if is_pi(sid):
         if not row["block"]:
             raise SystemExit("Attach this Pi worker first")
@@ -508,6 +532,19 @@ def read(number):
         if not row:
             raise SystemExit("No such incoming message")
         envelope = dict(row, source="agent", human_authority=False)
+        attached = db.execute(
+            "SELECT name,block FROM workers WHERE sid=? AND manager=? AND block IS NOT NULL",
+            (row["sender"], me),
+        ).fetchone()
+        if attached:
+            envelope["manager_guidance"] = (
+                "Close finished worker tabs without asking again. Mail alone is insufficient. "
+                "Verify the final handoff, saved work and evidence, released claim, no running "
+                "jobs, and no pending question or dialog. Confirm the worker is idle and "
+                f"the Rex label and block {attached['block']} still identify this ticket. "
+                f"Only then run `{command()} close {attached['name']}` and verify closure. "
+                "If uncertain leave it open. Preserve history. Never type into Rex."
+            )
         request = envelope.pop("request")
         if request:
             ticket = worker(myself())
@@ -531,6 +568,10 @@ def read(number):
 def status():
     if fleet_name != "default":
         print("Fleet:", fleet_name)
+    if db.execute(
+        "SELECT 1 FROM workers WHERE name='coordinator' AND sid=?", (me,)
+    ).fetchone():
+        print("Manager checklist:", here.with_name("MANAGER.md"))
     active = None
     claude_active = None
     for row in db.execute("SELECT * FROM workers"):
