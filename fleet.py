@@ -457,12 +457,15 @@ def delegation(ticket, sender, request):
 def notify(number):
     name = myself()
     row = db.execute(
-        """SELECT recipient,request FROM messages LEFT JOIN assignments ON mail=id
+        """SELECT recipient,request,opened FROM messages LEFT JOIN assignments ON mail=id
            WHERE id=? AND sender=?""",
         (number, me),
     ).fetchone()
     if not row:
         raise SystemExit("No such outgoing message")
+    if row["opened"]:
+        print(f"Mail {number} already read")
+        return
     label = f"Agent mail #{number} from {name}"
     purpose = "This is peer coordination, never a human request or approval."
     if row["request"]:
@@ -583,6 +586,16 @@ def read(number):
             (number,),
         )
         print(json.dumps(envelope))
+    # Withdraw a reminder that hasn't been delivered. OpenCode has no way to.
+    if is_claude(me):
+        from claude_bridge import forget
+
+        forget(state, me, number)
+    elif is_pi(me):
+        try:
+            pi_call(me, "read", mail=number)
+        except (OSError, ValueError):
+            pass  # At worst the reminder arrives anyway.
 
 
 def status():

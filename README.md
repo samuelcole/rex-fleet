@@ -139,7 +139,7 @@ session. Use only on a trusted account.
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
 | `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
 | `read 7` | Read incoming mail 7 and record when it was opened. |
-| `notify 7` | Retry notification for outgoing mail 7 using the original notification ID. |
+| `notify 7` | Retry notification for unread outgoing mail 7 using the original notification ID. |
 | `switch APP-12 provider/model` | Change an idle worker's model for its next turn. Optional `#variant` suffix. |
 | `close APP-12` | Close an idle managed worker, preserving session history. |
 | `attach APP-12` | Reopen the saved session in a new Rex tab. |
@@ -219,7 +219,9 @@ Fleet stores each message in `~/.local/share/rex-fleet/fleet.sqlite3` or
 OpenCode notification, a Claude Code hook reminder or a Pi custom message.
 OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
-read the body separately. The envelope includes the sender session, agent
+read the body separately. Pi and Claude Code skip undelivered notifications
+for mail already read; Pi also combines those that arrive while it is busy.
+OpenCode can't withdraw a queued notification. The envelope includes the sender session, agent
 name and `human_authority: false`. The body never becomes a typed user prompt.
 
 Use only with trusted local sessions. Sender identity comes from an environment

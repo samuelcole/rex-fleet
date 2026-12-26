@@ -64,6 +64,11 @@ def wake(state, sid, number):
     signal_hook(address, b"mail")
 
 
+def forget(state, sid, number):
+    folder, _ = paths(state, sid)
+    (folder / f"mail-{number}").unlink(missing_ok=True)
+
+
 def signal_hook(address, data):
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
         client.setblocking(False)
@@ -86,14 +91,14 @@ def wait_for_mail(folder, address, fleet):
         server.bind(address)
         try:
             pending = sorted(folder.glob("mail-*"))
-            if not pending:
+            while not pending:  # Mail may be read before this wakes.
                 if server.recv(16) == b"quit":
                     return
                 pending = sorted(folder.glob("mail-*"))
             ids = []
             for marker in pending:
                 ids.append(str(int(marker.name[5:])))
-                marker.unlink()
+                marker.unlink(missing_ok=True)
             if ids:
                 cli = shlex.quote(str(Path(__file__).with_name("fleet.py")))
                 print(

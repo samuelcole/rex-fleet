@@ -26,6 +26,20 @@ export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
   const seen = new Set();
+  // Notices wait here while Pi is busy, so mail read meanwhile never starts a turn.
+  const held = new Map();
+  let timer;
+  function deliver() {
+    clearInterval(timer);
+    timer = undefined;
+    const notices = [...held.values()];
+    held.clear();
+    if (!notices.length) return;
+    pi.sendMessage({
+      customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
+      details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
+    }, { triggerTurn: true, deliverAs: "followUp" });
+  }
   let lastInput;
   pi.on("input", event => {
     lastInput = event.source === "interactive" ? event.text : undefined;
@@ -56,14 +70,20 @@ export default function fleet(pi) {
           return lastInput && turns[0]?.text === lastInput ? turns : [];
         }
         case "notice": {
-          const { id, text, metadata } = msg.notice;
-          if (!seen.has(id)) {
-            pi.sendMessage({ customType: "rex-fleet", content: text, display: true, details: { id, metadata } },
-              { triggerTurn: true, deliverAs: "followUp" });
-            seen.add(id);
+          const { mail } = msg.notice.metadata;
+          if (!seen.has(mail)) {
+            seen.add(mail);
+            held.set(mail, msg.notice);
+            if (ctx.isIdle()) deliver();
+            // Poll: Pi has no single event for the end of both runs and manual compaction.
+            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver(); }, 500);
           }
           return true;
         }
+        case "read":
+          seen.add(msg.mail);
+          held.delete(msg.mail);
+          return true;
         case "switch": {
           if (!idle) throw Error("Pi session is busy");
           const slash = msg.model.indexOf("/");
@@ -104,6 +124,7 @@ export default function fleet(pi) {
     net.connect(address + ".ready").on("error", () => {}).end();
   });
   pi.on("session_shutdown", () => {
+    clearInterval(timer);
     server?.close();
   });
 }
