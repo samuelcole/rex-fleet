@@ -105,6 +105,10 @@ class FleetTests(unittest.TestCase):
             fleet.db.execute("UPDATE messages SET opened=NULL WHERE id=1")
             fleet.db.execute("UPDATE messages SET opened='now' WHERE id=2")
         fleet.assign("app-1", "another")
+        fleet.me = "ses_one"
+        with self.assertRaisesRegex(SystemExit, "read 3"):
+            fleet.read(1)
+        fleet.read(3)
 
     def test_ordinary_mail_is_not_an_assignment(self):
         fleet.send("app-1", "Start APP-1")

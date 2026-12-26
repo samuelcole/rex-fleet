@@ -191,6 +191,11 @@ unattended. Fleet checks the current manager and attached recipient at
 assignment and again at `read`. An assignment lets the worker start that
 ticket. It approves no merge, or anything else the project reserves for a
 person. The brief stays agent-authored, with `human_authority: false`.
+Only a worker's newest assignment can be read.
+
+`assign` used to take a message ID from `latest`, which is gone. A coordinator
+that was already running still has the old instructions: resume it, or use
+`/reload` in Pi.
 
 ## How agent mail works
 

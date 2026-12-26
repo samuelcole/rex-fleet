@@ -528,6 +528,13 @@ def read(number):
                 or not ticket["block"]
             ):
                 raise SystemExit("Assignment no longer current; contact coordinator")
+            newest = db.execute(
+                """SELECT max(mail) FROM assignments JOIN messages ON messages.id=mail
+                   WHERE sender=? AND recipient=?""",
+                (row["sender"], me),
+            ).fetchone()[0]
+            if newest != number:
+                raise SystemExit(f"Replaced by a newer assignment; read {newest}")
             envelope["ticket"] = ticket["name"]
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",
