@@ -7,24 +7,39 @@ export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
   const seen = new Set();
-  // Notices wait here until the current step ends, so mail read meanwhile is dropped.
+  // Notices wait here until a step ends or Pi is idle. Mail read meanwhile is dropped.
   const held = new Map();
+  // Added after a step, until the model has answered with them in view.
+  const offered = new Map();
   let timer;
-  function deliver(deliverAs) {
-    clearInterval(timer);
-    timer = undefined;
-    const notices = [...held.values()];
-    held.clear();
-    if (!notices.length) return;
-    pi.sendMessage({
+  function message(notices) {
+    return {
       customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
       details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
-    }, { triggerTurn: true, deliverAs });
+    };
   }
-  // After a step that used tools, Pi calls the model again. Join that call
-  // instead of waiting for the whole run, which can take an hour.
+  function deliver() {
+    clearInterval(timer);
+    timer = undefined;
+    // The run ended before the model could answer these, so send them again.
+    const notices = [...offered.values(), ...held.values()];
+    offered.clear();
+    held.clear();
+    if (notices.length) pi.sendMessage(message(notices), { triggerTurn: true, deliverAs: "followUp" });
+  }
+  // A step that used tools is followed by another model call. Add mail to it
+  // instead of waiting for the whole run, which can take an hour. An entry
+  // added here skips Pi's message queue, which Escape empties.
   pi.on("turn_end", event => {
-    if (event.toolResults?.length) deliver("steer");
+    if (event.outcome !== "completed" || !event.toolResults.length || !held.size) return;
+    const notices = [...held.values()];
+    for (const [mail, notice] of held) offered.set(mail, notice);
+    held.clear();
+    return { entries: [...event.entries, { type: "custom_message", ...message(notices) }] };
+  });
+  pi.on("message_end", event => {
+    const { role, stopReason } = event.message;
+    if (role === "assistant" && !["aborted", "error"].includes(stopReason)) offered.clear();
   });
   pi.on("session_start", async (_, ctx) => {
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
@@ -51,15 +66,16 @@ export default function fleet(pi) {
           if (!seen.has(mail)) {
             seen.add(mail);
             held.set(mail, msg.notice);
-            if (ctx.isIdle()) deliver("followUp");
+            if (ctx.isIdle()) deliver();
             // Poll: Pi has no single event for the end of both runs and manual compaction.
-            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver("followUp"); }, 500);
+            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver(); }, 500);
           }
           return true;
         }
         case "read":
           seen.add(msg.mail);
           held.delete(msg.mail);
+          offered.delete(msg.mail);
           return true;
         case "switch": {
           if (!idle) throw Error("Pi session is busy");

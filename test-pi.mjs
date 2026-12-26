@@ -73,10 +73,37 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.equal(sent[0][0].customType, "rex-fleet");
   assert.deepEqual(sent[0][1], { triggerTurn: true, deliverAs: "followUp" });
   // Busy: unread mail joins the next model call, once. Read mail doesn't.
+  const step = (over = {}) => handlers.turn_end({ outcome: "completed", toolResults: [{}], entries: ["earlier"], ...over });
+  const reply = stopReason => handlers.message_end({ message: { role: "assistant", stopReason } });
   idle = false;
   await send(6);
   await send(7);
   await request("read", { mail: 6 });
+  assert.equal(step({ toolResults: [] }), undefined);
+  assert.equal(step({ outcome: "aborted" }), undefined);
+  const { entries } = step();
+  assert.equal(entries[0], "earlier");
+  assert.equal(entries[1].type, "custom_message");
+  assert.equal(entries[1].content, "Read 7");
+  assert.equal(step(), undefined);
+  reply("toolUse");
+  idle = true;
+  tick();
+  assert.equal(sent.length, 2);
+  // The run stopped before the model answered: once idle, send it again,
+  // unless it has been read.
+  idle = false;
+  await send(8);
+  await send(9);
+  step();
+  reply("aborted");
+  await request("read", { mail: 9 });
+  idle = true;
+  tick();
+  tick();
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2][0].content, "Read 8");
+});
   handlers.turn_end({ toolResults: [] });
   assert.equal(sent.length, 2);
   handlers.turn_end({ toolResults: [{}] });
