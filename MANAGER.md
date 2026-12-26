@@ -19,15 +19,64 @@ rules and the operator's instructions throughout.
    limits. Agree on who owns constrained resources. Queue expensive jobs
    and leave room for critical work. Try a new harness on a small task
    before relying on it for a release.
-4. Give each ticket one top-level worker, its own tab and an isolated
+4. [Plan which changes to verify together](#compose-changes-before-expensive-checks)
+   before workers start costly runs. Tell each worker which checks it owns
+   and where to hand off to the manager.
+5. Give each ticket one top-level worker, its own tab and an isolated
    worktree. Keep mutable dependencies such as virtual environments separate
    when branches can differ. Include scope, acceptance checks, dependencies
    and what requires approval in the brief. Keep secrets and private
    conversations out of Fleet.
-5. Follow a workstream without waiting for the person: when a ticket finishes,
+6. Follow a workstream without waiting for the person: when a ticket finishes,
    start the next one that's ready, within their priorities and limits. Merges
    need their approval. Collect finished changes and ask for them in one batch,
    timed to the person's attention.
+
+## Compose changes before expensive checks
+
+Separate worktrees don't have to mean separate full test runs. When tickets
+share a base, release and costly checks, consider one reviewable PR. Keep
+changes separate if they need independent approval, deployment or rollback,
+or if the project requires a PR per ticket.
+
+**One merge decision, one commit per ticket.** Check the repository's merge
+rules before batching. If it only permits squash merges, use one PR per
+ticket and present them together for approval. Never squash a multi-ticket
+PR into one commit or bypass a required merge gate.
+
+- Have workers reproduce each problem, run focused checks and hand off
+  their changes and evidence. Keep mandatory hooks and per-ticket gates.
+- In a clean integration worktree, squash each ticket's changes separately.
+  Name the ticket in its commit and retain its authorship trailers. Fold
+  integration fixes into the ticket they belong to before verification.
+  Inspect the combined diff and test interactions.
+- Run the required build and full suites once on the exact combined head.
+  Link the results from every ticket. If a check fails, isolate it with a
+  focused test before repeating an expensive run.
+- Ask for approval of the actual PR head, listing each ticket and commit.
+  If you split it or change the head, recheck what the project requires.
+  A passing integration branch isn't proof for a different head or permission
+  to merge.
+- After approval, use a permitted merge method that preserves the ticket
+  commits. Verify the landed history and record each ticket's final SHA.
+
+## Unattended runs
+
+For an overnight run, aim to leave the person **one merge decision**, not
+one per worker. Set the scope, budget and stopping time with the operator.
+Work back from the deadline: reserve time for integration, review and the
+full checks. Stop admitting changes to the batch before that window starts.
+
+Keep a blocked ticket out of the batch along with changes that depend on it.
+Save its work and question, then continue with independent tickets. Never
+guess a reserved decision. If the combined checks fail, report the blocker
+rather than calling a smaller, untested subset ready.
+
+Lead the handoff with **merge PR #… at SHA** or **hold**, and why. Summarize
+what changes for users, which tickets landed in the PR, what passed, what
+was left out and any deployment or rollback risks. Link the per-ticket
+evidence. If the work needs separate approvals, explain why. An unattended
+run never grants merge approval.
 
 ## While workers run
 
