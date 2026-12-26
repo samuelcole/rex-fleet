@@ -10,12 +10,14 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
 here = Path(__file__).resolve()
 fleet_name = "default"
+exit_timeout = 15
 schema = """
 CREATE TABLE IF NOT EXISTS workers(
   name TEXT PRIMARY KEY, sid TEXT UNIQUE, manager TEXT, block TEXT UNIQUE);
@@ -333,6 +335,20 @@ def spawn(name, ref, directory):
     attach(name)
 
 
+def wait_for_exit(pid, name):
+    deadline = time.monotonic() + exit_timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        if time.monotonic() > deadline:
+            raise SystemExit(
+                f"Pi is still running after close. Check its tab, then attach {name}"
+            )
+        time.sleep(0.05)
+
+
 @ownership_lock()
 def manage(action, name, ref=None):
     name = name.lower()
@@ -369,7 +385,11 @@ def manage(action, name, ref=None):
             print(pi_call(sid, action, model=ref))
             db.execute("UPDATE pi_sessions SET model=? WHERE sid=?", (ref, sid))
         else:
+            child = cmd("rex", "block", "call", "-b", row["block"], "process")["child"]
             pi_call(sid, action)
+            # Pi replies before it exits. Don't let a second Pi open the session early.
+            if child:
+                wait_for_exit(child["pid"], name)
             db.execute("UPDATE workers SET block=NULL WHERE sid=?", (sid,))
         return
     if sid in api("/active"):
