@@ -6,21 +6,48 @@ import { fileURLToPath } from "node:url";
 export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
-  const seen = new Set();
-  // Notices wait here while Pi is busy, so mail read meanwhile never starts a turn.
+  // Only reading mail settles it. Until then notify can send its notice again.
+  const read = new Set();
+  // Notices wait here until a step ends or Pi is idle. Mail read meanwhile is dropped.
   const held = new Map();
+  // Added after a step, until the model has answered with them in view.
+  const offered = new Map();
   let timer;
+  function message(notices) {
+    return {
+      customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
+      details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
+    };
+  }
   function deliver() {
     clearInterval(timer);
     timer = undefined;
-    const notices = [...held.values()];
+    // The run ended before the model could answer these, so send them again.
+    const notices = [...offered.values(), ...held.values()];
+    offered.clear();
     held.clear();
-    if (!notices.length) return;
-    pi.sendMessage({
-      customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
-      details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
-    }, { triggerTurn: true, deliverAs: "followUp" });
+    if (notices.length) pi.sendMessage(message(notices), { triggerTurn: true, deliverAs: "followUp" });
   }
+  // A step that used tools is followed by another model call. Add mail to it
+  // instead of waiting for the whole run, which can take an hour. An entry
+  // added here skips Pi's message queue, which Escape empties.
+  pi.on("turn_end", event => {
+    if (event.outcome !== "completed" || !event.toolResults.length || !held.size) return;
+    const notices = [...held.values()];
+    for (const [mail, notice] of held) offered.set(mail, notice);
+    held.clear();
+    return { entries: [...event.entries, { type: "custom_message", ...message(notices) }] };
+  });
+  // Compaction may drop a notice the model hasn't answered. Offer it again.
+  pi.on("session_compact", () => {
+    for (const [mail, notice] of offered) held.set(mail, notice);
+    offered.clear();
+  });
+  pi.on("message_end", event => {
+    const { role, stopReason } = event.message;
+    // Pi may discard and retry a reply that ended any other way.
+    if (role === "assistant" && ["stop", "toolUse"].includes(stopReason)) offered.clear();
+  });
   pi.on("session_start", async (_, ctx) => {
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
       delete process.env.REX_FLEET_PI_SESSION;
@@ -37,14 +64,14 @@ export default function fleet(pi) {
     }));
     async function handle(msg) {
       if (msg.sid !== sid || msg.fleet !== fleet) throw Error("Fleet or session mismatch");
-      const idle = ctx.isIdle() && !ctx.hasPendingMessages();
+      // Mail still waiting here will start a run, so don't close or switch yet.
+      const idle = ctx.isIdle() && !ctx.hasPendingMessages() && !held.size && !offered.size;
       switch (msg.action) {
         case "status":
           return { idle, model: ctx.model && `${ctx.model.provider}/${ctx.model.id}` };
         case "notice": {
           const { mail } = msg.notice.metadata;
-          if (!seen.has(mail)) {
-            seen.add(mail);
+          if (!read.has(mail) && !offered.has(mail)) {
             held.set(mail, msg.notice);
             if (ctx.isIdle()) deliver();
             // Poll: Pi has no single event for the end of both runs and manual compaction.
@@ -53,8 +80,9 @@ export default function fleet(pi) {
           return true;
         }
         case "read":
-          seen.add(msg.mail);
+          read.add(msg.mail);
           held.delete(msg.mail);
+          offered.delete(msg.mail);
           return true;
         case "switch": {
           if (!idle) throw Error("Pi session is busy");
