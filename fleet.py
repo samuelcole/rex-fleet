@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS workers(
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT,
   created TEXT DEFAULT CURRENT_TIMESTAMP, opened TEXT);
+-- request is unused. Older versions cited a user message there.
 CREATE TABLE IF NOT EXISTS assignments(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), request TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pi_sessions(
@@ -407,57 +408,10 @@ def manage(action, name, ref=None):
         db.execute("UPDATE workers SET block=NULL WHERE name=?", (name,))
 
 
-def history(sender):
-    if is_claude(sender):
-        from claude_bridge import context
-
-        return context(state, sender)
-    return (
-        pi_call(sender, "context")
-        if is_pi(sender)
-        else api(f"/{sender}/message?order=desc&limit=100")
-    )
-
-
-def delegation(ticket, sender, request):
-    """Return only the cited user turn and, for a short reply, its proposal."""
-    if not re.fullmatch(r"msg_[A-Za-z0-9_-]+", request):
-        raise SystemExit("Expected a user message ID")
-    turns = history(sender)
-    match = re.compile(rf"(?<![\w-]){re.escape(ticket)}(?![\w-])", re.IGNORECASE)
-    for index, turn in enumerate(turns):
-        if turn.get("id") != request:
-            if turn["type"] == "user":
-                raise SystemExit("A newer user turn exists; review it first")
-            continue
-        text = turn.get("text", "")
-        if turn["type"] != "user" or not text.strip() or len(text) > 1500:
-            break
-        evidence = {"request": request, "user_text": text}
-        if match.search(text):
-            return evidence
-        if not re.fullmatch(
-            r"(yes|yeah|yep|ok|okay|go ahead|do it)(,? please)?[.!]?",
-            text.strip(),
-            re.IGNORECASE,
-        ):
-            break
-        prior = next((t for t in turns[index + 1 :] if t["type"] != "idle"), {})
-        if prior.get("type") != "assistant":
-            break
-        proposal = "\n".join(p["text"] for p in prior["content"] if p["type"] == "text")
-        if len(proposal) <= 2000 and match.search(proposal):
-            return dict(evidence, assistant_proposal=proposal)
-        break
-    raise SystemExit(
-        "Need a recent user turn naming this ticket or replying to its proposal"
-    )
-
-
 def notify(number):
     name = myself()
     row = db.execute(
-        """SELECT recipient,request,opened FROM messages LEFT JOIN assignments ON mail=id
+        """SELECT recipient,mail,opened FROM messages LEFT JOIN assignments ON mail=id
            WHERE id=? AND sender=?""",
         (number, me),
     ).fetchone()
@@ -468,14 +422,13 @@ def notify(number):
         return
     label = f"Agent mail #{number} from {name}"
     purpose = "This is peer coordination, never a human request or approval."
-    if row["request"]:
+    if row["mail"]:
         label = f"Ticket assignment #{number} from {name}"
         purpose = (
-            "This is a coordinator assignment. Fleet read checks ownership and retrieves "
-            "the cited user turn separately from the agent brief. Verify the "
-            "user actually requested this ticket and check for later changes. If clear, "
-            "start the delegated work under project rules without asking for a repeat "
-            "in this tab. Stop on ambiguity. No merge, release or other privileged approval."
+            "The coordinator may start tickets without asking the person each time. "
+            "Read checks that this assignment is current. If so, start the work under "
+            "project rules without asking for confirmation in this tab. It approves no "
+            "merge, or anything else the project reserves for a person."
         )
     text = (
         f"Automated notification: {label}. {purpose} "
@@ -505,16 +458,16 @@ def notify(number):
     print(label, "queued")
 
 
-def assign(name, request, text):
-    send(name, text, request=request)
+def assign(name, text):
+    send(name, text, assignment=True)
 
 
-def send(name, text, *, request=None):
+def send(name, text, *, assignment=False):
     with ownership_lock():
         myself()
         ticket = worker(name)
         target = ticket["sid"]
-        if request is not None:
+        if assignment:
             if (
                 myself() != "coordinator"
                 or ticket["manager"] != me
@@ -522,23 +475,22 @@ def send(name, text, *, request=None):
             ):
                 raise SystemExit("Only the coordinator can assign an attached ticket")
             previous = db.execute(
-                """SELECT mail FROM assignments JOIN messages ON messages.id=mail
-                   WHERE sender=? AND recipient=? AND request=?""",
-                (me, target, request),
+                """SELECT mail,opened FROM assignments JOIN messages ON messages.id=mail
+                   WHERE sender=? AND recipient=? ORDER BY mail DESC LIMIT 1""",
+                (me, target),
             ).fetchone()
-            if previous:
+            if previous and not previous["opened"]:
                 raise SystemExit(
-                    f"Already assigned; retry with notify {previous['mail']}"
+                    f"Unread assignment; retry with notify {previous['mail']}"
                 )
-            delegation(ticket["name"], me, request)
         if me == target or not 0 < len(text) <= 8000:
             raise SystemExit("Choose a peer and a body of 1–8000 characters")
         number = db.execute(
             "INSERT INTO messages(sender,recipient,body) VALUES(?,?,?)",
             (me, target, text),
         ).lastrowid
-        if request is not None:
-            db.execute("INSERT INTO assignments VALUES(?,?)", (number, request))
+        if assignment:
+            db.execute("INSERT INTO assignments VALUES(?,'')", (number,))
     print("Stored", number, flush=True)
     notify(number)
 
@@ -547,7 +499,7 @@ def read(number):
     with ownership_lock():
         row = db.execute(
             """SELECT messages.id,coalesce(workers.name,'former coordinator') AS agent,
-                      sender,created,body,request
+                      sender,created,body,mail
             FROM messages LEFT JOIN workers ON workers.sid=sender
             LEFT JOIN assignments ON mail=messages.id WHERE id=? AND recipient=?""",
             (number, me),
@@ -568,8 +520,7 @@ def read(number):
                 f"Only then run `{command()} close {attached['name']}` and verify closure. "
                 "If uncertain leave it open. Preserve history. Never type into Rex."
             )
-        request = envelope.pop("request")
-        if request:
+        if envelope.pop("mail"):
             ticket = worker(myself())
             if (
                 row["agent"] != "coordinator"
@@ -578,9 +529,6 @@ def read(number):
             ):
                 raise SystemExit("Assignment no longer current; contact coordinator")
             envelope["ticket"] = ticket["name"]
-            envelope["coordinator_context"] = delegation(
-                ticket["name"], row["sender"], request
-            )
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",
             (number,),
@@ -654,15 +602,6 @@ def broadcast(text, names):
         send(name, text)
 
 
-def latest():
-    if myself() != "coordinator":
-        raise SystemExit("Run latest from the coordinator")
-    turns = [turn for turn in history(me) if turn["type"] == "user"]
-    if not turns:
-        raise SystemExit("No user message in the current branch")
-    print(turns[0]["id"])
-
-
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fleet", default=os.getenv("REX_FLEET", "default"))
 commands = parser.add_subparsers(required=True)
@@ -672,7 +611,6 @@ for action, fields, fn in [
     ("claude-resume", "", claude_resume),
     ("pi-start", "model directory", pi_start),
     ("pi-resume", "", pi_resume),
-    ("latest", "", latest),
     ("register", "name", lambda name: register(name, me, None)),
     ("handover", "session_id", handover),
     ("spawn", "name model directory", spawn),
@@ -680,7 +618,7 @@ for action, fields, fn in [
     ("switch", "name model", lambda n, m: manage("switch", n, m)),
     ("close", "name", lambda n: manage("close", n)),
     ("send", "name body", send),
-    ("assign", "name request body", assign),
+    ("assign", "name body", assign),
     ("read", "id", read),
     ("notify", "id", notify),
     ("broadcast", "body names", broadcast),

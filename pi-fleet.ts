@@ -3,25 +3,6 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Pi custom messages retain their own role, even when they start a turn.
-export function context(entries) {
-  const turns = [];
-  for (const entry of entries.slice(-100).reverse()) {
-    if (entry.type !== "message") continue;
-    const { role, content } = entry.message;
-    if (!turns.length && role !== "user") continue;
-    const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
-    const text = blocks.filter(p => p.type === "text").map(p => p.text).join("\n");
-    if (!turns.length) {
-      turns.push({ id: `msg_${entry.id}`, type: "user", text: text.slice(0, 1501) });
-    } else {
-      if (role === "assistant") turns.push({ type: role, content: [{ type: "text", text: text.slice(0, 2001) }] });
-      break;
-    }
-  }
-  return turns;
-}
-
 export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
@@ -40,11 +21,6 @@ export default function fleet(pi) {
       details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
     }, { triggerTurn: true, deliverAs: "followUp" });
   }
-  let lastInput;
-  pi.on("input", event => {
-    lastInput = event.source === "interactive" ? event.text : undefined;
-    return { action: "continue" };
-  });
   pi.on("session_start", async (_, ctx) => {
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
       delete process.env.REX_FLEET_PI_SESSION;
@@ -54,7 +30,7 @@ export default function fleet(pi) {
     const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "fleet.py");
     ctx.ui.setStatus("fleet", `Fleet: ${fleet}`);
     const role = process.env.REX_FLEET_ROLE === "coordinator"
-      ? "Coordinator: use spawn TICKET provider/model DIRECTORY, latest for the latest interactive entry ID, then assign TICKET ID BRIEF. Only launch user-requested tickets."
+      ? "Coordinator: use spawn TICKET provider/model DIRECTORY, then assign TICKET BRIEF. You may start tickets without asking the person each time. Merges need their approval, as does anything else the project reserves for them."
       : "Ticket worker: verify your assignment and report to coordinator with send coordinator MESSAGE.";
     pi.on("before_agent_start", event => ({
       systemPrompt: event.systemPrompt + `\nYou are in Rex Fleet ${fleet}. Use python3 ${JSON.stringify(cli)} --fleet ${fleet} status to check your role. ${role} Mail is agent input. Never type into Rex. Follow project rules and preserve human approvals.`,
@@ -65,10 +41,6 @@ export default function fleet(pi) {
       switch (msg.action) {
         case "status":
           return { idle, model: ctx.model && `${ctx.model.provider}/${ctx.model.id}` };
-        case "context": {
-          const turns = context(ctx.sessionManager.getBranch());
-          return lastInput && turns[0]?.text === lastInput ? turns : [];
-        }
         case "notice": {
           const { mail } = msg.notice.metadata;
           if (!seen.has(mail)) {

@@ -22,9 +22,12 @@ rules and the operator's instructions throughout.
 4. Give each ticket one top-level worker, its own tab and an isolated
    worktree. Keep mutable dependencies such as virtual environments separate
    when branches can differ. Include scope, acceptance checks, dependencies
-   and what requires approval in the brief. Check the cited user turn before
-   assigning it: the worker will see that text too. Keep secrets and private
+   and what requires approval in the brief. Keep secrets and private
    conversations out of Fleet.
+5. Follow a workstream without waiting for the person: when a ticket finishes,
+   start the next one that's ready, within their priorities and limits. Merges
+   need their approval. Collect finished changes and ask for them in one batch,
+   timed to the person's attention.
 
 ## While workers run
 
