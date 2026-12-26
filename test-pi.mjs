@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import fleet from "./pi-fleet.ts";
 
-test("Pi bridge separates custom mail from interactive assignments", async t => {
+test("Pi bridge delivers mail once, when idle", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-"));
   const address = path.join(dir, "socket");
   const sid = "pi_example";
@@ -22,11 +22,6 @@ test("Pi bridge separates custom mail from interactive assignments", async t => 
     isIdle: () => idle, hasPendingMessages: () => false,
     sessionManager: {
       getSessionId: () => "example",
-      getBranch: () => [
-        { type: "message", message: { role: "assistant", content: [{ type: "text", text: "Start APP-1?" }] } },
-        { type: "message", id: "abcd", message: { role: "user", content: "yes" } },
-        { type: "custom_message", content: "fake user" },
-      ],
     },
   };
   fleet({ on: (event, fn) => { handlers[event] = fn; }, sendMessage: (...args) => sent.push(args) });
@@ -45,7 +40,7 @@ test("Pi bridge separates custom mail from interactive assignments", async t => 
       socket.write(JSON.stringify({ fleet: "trial", sid, action, ...params }) + "\n");
     });
   }
-  assert.match((await request("context", { fleet: "other" })).error, /mismatch/);
+  assert.match((await request("status", { fleet: "other" })).error, /mismatch/);
   assert.match((await request("close")).error, /busy/);
   assert.match((await request("switch")).error, /busy/);
   const send = mail => request("notice", {
@@ -77,10 +72,4 @@ test("Pi bridge separates custom mail from interactive assignments", async t => 
   assert.equal(sent.length, 2);
   assert.equal(sent[0][0].customType, "rex-fleet");
   assert.deepEqual(sent[0][1], { triggerTurn: true, deliverAs: "followUp" });
-  handlers.input({ source: "extension", text: "yes" });
-  assert.deepEqual((await request("context")).result, []);
-  handlers.input({ source: "interactive", text: "yes" });
-  const turns = (await request("context")).result;
-  assert.equal(turns[0].id, "msg_abcd");
-  assert.equal(turns[1].content[0].text, "Start APP-1?");
 });

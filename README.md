@@ -80,13 +80,8 @@ python3 /path/to/fleet.py --fleet trial-claude claude-start opus "$PWD"
 ```
 
 The new tab runs Claude Code directly. Its `spawn APP-12 sonnet DIRECTORY`
-opens another native Claude Code tab. Use `latest` in the manager session
-and `assign APP-12 MESSAGE_ID BRIEF` to delegate. Fleet uses session-scoped
-`--settings` hooks, leaving global settings alone. `UserPromptSubmit` stores
-the transcript path and a digest of the manager's prompt locally. Fleet reads
-the latest matching user turn from the transcript when checking an assignment.
-If the transcript hasn't caught up, retry after the turn is recorded. Use
-plain text requests; attachments and tool outputs are excluded.
+opens another native Claude Code tab. Use `assign APP-12 BRIEF` to delegate.
+Fleet uses session-scoped `--settings` hooks, leaving global settings alone.
 
 This requires Claude Code with `claude agents --json` and `asyncRewake`
 hooks enabled. A background hook waits on a local socket for up to 24 hours
@@ -111,11 +106,8 @@ This opens the `trial:coordinator` tab. Every worker it spawns uses Pi.
 The extension loads with `--extension` just for these sessions. There is no
 global installation. Keep the checkout available. Check the new tab for
 trust prompts. To test, ask the manager to start APP-12 and report back
-without editing files. The manager uses `spawn`, then `latest` to get the
-current interactive request ID for `assign`. The request must still be on
-the active branch and match the last interactive input in this process;
-RPC and extension inputs are excluded. Use `provider/model` without a
-variant. Ordinary Pi setup, tools, permissions and provider charges apply.
+without editing files. The manager uses `spawn`, then `assign`. Use
+`provider/model` without a variant. Ordinary Pi setup, tools, permissions and provider charges apply.
 
 `status`, `send`, `read`, `broadcast`, `notify`, `switch`, `close` and
 `attach` use the same CLI as OpenCode. Pi must be running to receive custom
@@ -134,7 +126,7 @@ session. Use only on a trusted account.
 | `register coordinator` | Designate the current OpenCode session as the manager for this fleet. |
 | `handover SESSION_ID` | Transfer all ticket sessions to another top-level OpenCode session. Run this from the current manager. |
 | `spawn TICKET MODEL DIRECTORY` | Create a session and open a background Rex tab. |
-| `assign TICKET USER_MESSAGE_ID 'brief'` | Give an attached worker a ticket with the original request for context. |
+| `assign TICKET 'brief'` | Tell an attached worker to start its ticket. |
 | `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
 | `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
@@ -188,29 +180,22 @@ handover. If its tab closed, resume that session first.
 
 ## Delegating a ticket
 
-After `spawn`, use `assign` for the initial brief. Use `send` for coordination.
-In the manager session, find the latest user message ID and check the text:
+After `spawn`, use `assign` for the initial brief and `send` for coordination:
 
 ```sh
-opencode api get "/api/session/$OPENCODE_SESSION_ID/message?limit=100&order=desc" |
-  jq 'first(.data[] | select(.type=="user") | {id,text})'
-python3 fleet.py assign APP-12 msg_example 'Claim APP-12, reproduce the bug and prepare a fix for review.'
+python3 fleet.py assign APP-12 'Claim APP-12, reproduce the bug and prepare a fix for review.'
 ```
 
-Replace `msg_example` with the ID you checked. Only cite a request intended
-for that worker. The worker sees the entire user text (up to 1,500 characters).
-For short confirmations like “yes please”, it also sees the immediately
-preceding assistant proposal (up to 2,000 characters). Check both for private
-details first. Fleet stores the reference and agent brief in SQLite. The normal
-OpenCode tool transcript can retain the returned context.
+The coordinator chooses which tickets to start and can follow a workstream
+unattended. Fleet checks the current manager and attached recipient at
+assignment and again at `read`. An assignment lets the worker start that
+ticket. It approves no merge, or anything else the project reserves for a
+person. The brief stays agent-authored, with `human_authority: false`.
+Only a worker's newest assignment can be read.
 
-Fleet checks the current manager, attached recipient and exact ticket number
-at assignment and again at `read`. It stops if another user turn intervened
-or the exchange left the latest 100 records. A ticket mention alone doesn't
-establish consent. The worker checks what the person actually requested,
-starts only that work, and asks if unclear. A user record identifies the
-OpenCode message type; API clients can create those too. The brief stays
-agent-authored. All project approval gates still apply.
+`assign` used to take a message ID from `latest`, which is gone. A coordinator
+that was already running still has the old instructions: resume it, or use
+`/reload` in Pi.
 
 ## How agent mail works
 

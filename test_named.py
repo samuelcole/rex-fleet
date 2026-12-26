@@ -18,42 +18,10 @@ import fleet
 
 
 class NamedTests(unittest.TestCase):
-    def test_claude_hook_and_prompt_identity(self):
+    def test_claude_hook_delivers_unread_mail(self):
         sid = "claude_" + str(uuid.uuid4())
         with tempfile.TemporaryDirectory() as temp:
             state = Path(temp) / "fleets" / "trial"
-            transcript = Path(temp) / "fixture.jsonl"
-            submit = {
-                "session_id": sid[7:],
-                "hook_event_name": "UserPromptSubmit",
-                "transcript_path": str(transcript),
-                "prompt": "yes please",
-            }
-            claude_bridge.hook(state, sid, submit)
-            entries = [
-                {
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": "Start APP-2?"}],
-                },
-                {"role": "user", "content": "yes please"},
-                {
-                    "role": "user",
-                    "content": [{"type": "tool_result", "content": "private"}],
-                },
-            ]
-            transcript.write_text(
-                "".join(
-                    json.dumps({"sessionId": sid[7:], "uuid": str(i), "message": msg})
-                    + "\n"
-                    for i, msg in enumerate(entries)
-                )
-            )
-            with patch.object(fleet, "state", state):
-                self.assertEqual(
-                    fleet.delegation("app-2", sid, "msg_1")["user_text"], "yes please"
-                )
-            claude_bridge.hook(state, sid, dict(submit, prompt="stop"))
-            self.assertEqual(claude_bridge.context(state, sid), [])
             claude_bridge.wake(state, sid, 10)
             claude_bridge.wake(state, sid, 11)
             claude_bridge.forget(state, sid, 10)
@@ -71,7 +39,6 @@ class NamedTests(unittest.TestCase):
             self.assertEqual(result.exception.code, 2)
             self.assertIn("--fleet trial read NUMBER", reminder.getvalue())
             self.assertIn("agent mail: 11.", reminder.getvalue())
-            self.assertNotIn("yes please", reminder.getvalue())
 
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/claude")
@@ -89,18 +56,10 @@ class NamedTests(unittest.TestCase):
         fleet.claude_start("opus", ".")
         manager = cmd.call_args.args
         self.assertIn("--session-id", manager)
-        self.assertIn(
-            "UserPromptSubmit",
-            json.loads(manager[manager.index("--settings") + 1])["hooks"],
-        )
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-2", "sonnet", ".")
         worker = cmd.call_args.args
         self.assertIn("release-6:app-2", worker)
-        self.assertNotIn(
-            "UserPromptSubmit",
-            json.loads(worker[worker.index("--settings") + 1])["hooks"],
-        )
         with patch("claude_bridge.wake") as wake:
             fleet.send("app-2", "private")
             wake.assert_called_once_with(fleet.state, fleet.worker("app-2")["sid"], 1)
@@ -244,8 +203,7 @@ class NamedTests(unittest.TestCase):
         sid = fleet.worker("app-1")["sid"]
         self.assertNotEqual(sid, fleet.me)
         self.assertEqual(launch.call_args.args[3], "release-6:app-1")
-        call.return_value = [{"type": "user", "text": "Start APP-1", "id": "msg_123"}]
-        fleet.assign("app-1", "msg_123", "Private brief")
+        fleet.assign("app-1", "Private brief")
         self.assertEqual(call.call_args.args, (sid, "notice"))
         self.assertNotIn("Private brief", json.dumps(call.call_args.kwargs))
         with patch.object(fleet, "me", sid):
