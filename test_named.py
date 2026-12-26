@@ -54,7 +54,10 @@ class NamedTests(unittest.TestCase):
                 )
             claude_bridge.hook(state, sid, dict(submit, prompt="stop"))
             self.assertEqual(claude_bridge.context(state, sid), [])
+            claude_bridge.wake(state, sid, 10)
             claude_bridge.wake(state, sid, 11)
+            claude_bridge.forget(state, sid, 10)
+            claude_bridge.forget(state, sid, 10)
             reminder = io.StringIO()
             with (
                 contextlib.redirect_stderr(reminder),
@@ -67,7 +70,7 @@ class NamedTests(unittest.TestCase):
                 )
             self.assertEqual(result.exception.code, 2)
             self.assertIn("--fleet trial read NUMBER", reminder.getvalue())
-            self.assertIn("11", reminder.getvalue())
+            self.assertIn("agent mail: 11.", reminder.getvalue())
             self.assertNotIn("yes please", reminder.getvalue())
 
     @patch.dict(os.environ, REX_BLOCK="block:root")
@@ -247,12 +250,19 @@ class NamedTests(unittest.TestCase):
         self.assertNotIn("Private brief", json.dumps(call.call_args.kwargs))
         with patch.object(fleet, "me", sid):
             fleet.read(1)
+            self.assertEqual(call.call_args.args, (sid, "read"))
+            self.assertEqual(call.call_args.kwargs, {"mail": 1})
             fleet.send("coordinator", "Hi")
             self.assertEqual(
                 call.call_args.args, (fleet.worker("coordinator")["sid"], "notice")
             )
             with self.assertRaises(SystemExit):
                 fleet.spawn("app-2", "vendor/worker", ".")
+        with patch("fleet.pi_call", side_effect=ValueError("Unknown Fleet operation")):
+            fleet.read(2)  # A tab with the old extension still reads mail.
+        call.reset_mock()
+        fleet.notify(1)
+        call.assert_not_called()
         call.return_value = "vendor/new"
         fleet.manage("switch", "app-1", "vendor/new")
         fleet.manage("close", "app-1")

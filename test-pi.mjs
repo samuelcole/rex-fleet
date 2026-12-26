@@ -16,9 +16,10 @@ test("Pi bridge separates custom mail from interactive assignments", async t => 
   });
   const handlers = {};
   const sent = [];
+  let idle = false;
   const ctx = {
     ui: { setStatus() {} },
-    isIdle: () => false, hasPendingMessages: () => false,
+    isIdle: () => idle, hasPendingMessages: () => false,
     sessionManager: {
       getSessionId: () => "example",
       getBranch: () => [
@@ -47,10 +48,33 @@ test("Pi bridge separates custom mail from interactive assignments", async t => 
   assert.match((await request("context", { fleet: "other" })).error, /mismatch/);
   assert.match((await request("close")).error, /busy/);
   assert.match((await request("switch")).error, /busy/);
-  const notice = { id: "mail1", text: "Read the envelope" };
-  await request("notice", { notice });
-  await request("notice", { notice });
+  const send = mail => request("notice", {
+    notice: { id: `mail${mail}`, text: `Read ${mail}`, metadata: { mail } },
+  });
+  const tick = () => t.mock.timers.tick(500);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  // Mail read while busy never wakes Pi, even if its notice arrives late.
+  await send(1);
+  await request("read", { mail: 1 });
+  await request("read", { mail: 2 });
+  await send(2);
+  idle = true;
+  tick();
+  assert.equal(sent.length, 0);
+  // The rest arrive together, once, when Pi is idle.
+  idle = false;
+  await send(3);
+  await send(3);
+  await send(4);
+  tick();
+  assert.equal(sent.length, 0);
+  idle = true;
+  tick();
+  tick();
   assert.equal(sent.length, 1);
+  assert.equal(sent[0][0].content, "Read 3\n\nRead 4");
+  await send(5);
+  assert.equal(sent.length, 2);
   assert.equal(sent[0][0].customType, "rex-fleet");
   assert.deepEqual(sent[0][1], { triggerTurn: true, deliverAs: "followUp" });
   handlers.input({ source: "extension", text: "yes" });
