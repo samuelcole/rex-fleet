@@ -1,0 +1,73 @@
+# Running a fleet
+
+Use this checklist when starting or taking over a fleet. See the
+[command reference](README.md#running-a-fleet) for the CLI. Follow the project's
+rules and the operator's instructions throughout.
+
+## Before assigning work
+
+1. Read the project instructions and any private handoff the operator has
+   made available. Check current priorities, deadlines, decisions, spending
+   limits and actions reserved for a person. Different harnesses can load
+   different instructions and enforce different permissions. Switching
+   harnesses or managers grants no new authority.
+2. Run `fleets` and `status` for the relevant fleet. Compare with
+   `rex window list`. Fleet only knows about registered sessions on this
+   machine. Check the shared issue tracker for claims, open changes and
+   dependencies across machines. Resume existing work where possible.
+3. Check free disk, memory pressure and any shared build, test or provider
+   limits. Agree on who owns constrained resources. Queue expensive jobs
+   and leave room for critical work. Try a new harness on a small task
+   before relying on it for a release.
+4. Give each ticket one top-level worker, its own tab and an isolated
+   worktree. Keep mutable dependencies such as virtual environments separate
+   when branches can differ. Include scope, acceptance checks, dependencies
+   and what requires approval in the brief. Check the cited user turn before
+   assigning it: the worker will see that text too. Keep secrets and private
+   conversations out of Fleet.
+
+## While workers run
+
+- Check each new tab for startup errors, trust prompts and questions.
+  Inspect again if progress stalls. A watcher built for one harness may
+  miss another's errors, usage limits or dialogs. An idle prompt can show
+  a suggested next message. Only act on instructions the person actually sent.
+- Use `rex window inspect WINDOW_ID` and `rex block capture -b BLOCK_ID`
+  to check the intended worker. Use Fleet mail for coordination. Never type
+  into a worker's terminal or answer a permission dialog on someone's behalf.
+  Bring the person the decision, its consequences and your recommendation.
+- Verify reports against the actual commit, artifact, log timestamps and
+  exit codes. Read representative outputs and inspect screenshots for
+  visible changes. Record discrepancies, failures, retries and untested cases.
+  Recheck the combined result when changes overlap.
+- Keep one owner for operations such as merging or publishing. Confirm
+  the required human approvals for the exact work. Approval to merge does
+  not authorize a release, spending, installation or a machine restart.
+
+## Finish a ticket
+
+The manager closes finished worker tabs without another request. Check the
+latest ticket update for an explicit safe-to-exit handoff. Someone continuing
+from the ticket should be able to find:
+
+- the outcome, branch, commit, worktree and whether changes were pushed;
+- evidence, known problems, remaining checks, next steps and dependencies;
+- confirmation that jobs have stopped or been handed off and claims released.
+
+Confirm the worker is idle and has no pending dialog, question or unsent
+input. Immediately before `close TICKET`, match the ticket, live session,
+Rex label and block ID. Verify closure in Fleet and Rex. Leave ambiguous,
+personal and manager tabs alone. Preserve history, work and evidence.
+
+## Change managers or machines
+
+Keep a private handoff with outstanding decisions, limits, active claims,
+evidence locations and the next action per ticket. Inventory background jobs,
+watchers, locks and queues: record their owner, lifetime and how to check
+or resume them. Confirm what is still running before restarting anything.
+Stop only processes you own.
+
+Fleet's [handover](README.md#change-managers) transfers local OpenCode
+ownership. It does not migrate conversations, files or processes to another
+computer. On a new machine, verify access to the work and coordinate the
+transfer of claims before starting replacements.

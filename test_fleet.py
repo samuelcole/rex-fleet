@@ -202,10 +202,15 @@ class FleetTests(unittest.TestCase):
         envelope = json.loads(self.out.getvalue().splitlines()[-1])
         self.assertEqual(envelope["sender"], "ses_manager")
         self.assertEqual(envelope["agent"], "former coordinator")
+        self.assertNotIn("manager_guidance", envelope)
         fleet.send("coordinator", "Done")
         self.assertEqual(self.api.call_args.args[0], "/ses_next/synthetic")
         fleet.me = "ses_next"
         fleet.read(2)
+        guidance = json.loads(self.out.getvalue().splitlines()[-1])["manager_guidance"]
+        self.assertIn("close app-1", guidance)
+        self.assertIn("block:one", guidance)
+        self.assertEqual(fleet.worker("app-1")["block"], "block:one")
         self.api.side_effect = [{}, None, {"model": fleet.model("vendor/model")}]
         fleet.manage("switch", "app-1", "vendor/model")
 
