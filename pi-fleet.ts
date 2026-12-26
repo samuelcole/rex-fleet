@@ -37,6 +37,11 @@ export default function fleet(pi) {
     held.clear();
     return { entries: [...event.entries, { type: "custom_message", ...message(notices) }] };
   });
+  // Compaction may drop a notice the model hasn't answered. Offer it again.
+  pi.on("session_compact", () => {
+    for (const [mail, notice] of offered) held.set(mail, notice);
+    offered.clear();
+  });
   pi.on("message_end", event => {
     const { role, stopReason } = event.message;
     if (role === "assistant" && !["aborted", "error"].includes(stopReason)) offered.clear();

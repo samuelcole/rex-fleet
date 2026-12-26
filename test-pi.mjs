@@ -103,14 +103,15 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   tick();
   assert.equal(sent.length, 3);
   assert.equal(sent[2][0].content, "Read 8");
-});
-  handlers.turn_end({ toolResults: [] });
-  assert.equal(sent.length, 2);
-  handlers.turn_end({ toolResults: [{}] });
-  handlers.turn_end({ toolResults: [{}] });
+  // Compaction can summarize a notice away before the model answers it.
+  idle = false;
+  await send(10);
+  step();
+  handlers.session_compact();
+  reply("toolUse");
+  assert.equal(step().entries[1].content, "Read 10");
+  reply("stop");
   idle = true;
   tick();
   assert.equal(sent.length, 3);
-  assert.equal(sent[2][0].content, "Read 7");
-  assert.deepEqual(sent[2][1], { triggerTurn: true, deliverAs: "steer" });
 });

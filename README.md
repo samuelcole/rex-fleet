@@ -227,7 +227,8 @@ OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
 read the body separately. Pi and Claude Code skip undelivered notifications
 for mail already read. A busy Pi session gets its unread mail between steps,
-combined into one message, without waiting for the whole run to finish.
+combined into one message, without waiting for the whole run to finish. If the
+run stops or compacts first, the notice is sent again, so one can arrive twice.
 OpenCode can't withdraw a queued notification. The envelope includes the sender session, agent
 name and `human_authority: false`. The body never becomes a typed user prompt.
 
