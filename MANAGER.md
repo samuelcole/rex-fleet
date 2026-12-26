@@ -51,6 +51,24 @@ or if the project requires a PR per ticket.
   split it or change the head, recheck what the project requires. A passing
   integration branch isn't proof for a different head or permission to merge.
 
+## Unattended runs
+
+For an overnight run, aim to leave the person **one merge decision**, not
+one per worker. Set the scope, budget and stopping time with the operator.
+Work back from the deadline: reserve time for integration, review and the
+full checks. Stop admitting changes to the batch before that window starts.
+
+Keep a blocked ticket out of the batch along with changes that depend on it.
+Save its work and question, then continue with independent tickets. Never
+guess a reserved decision. If the combined checks fail, report the blocker
+rather than calling a smaller, untested subset ready.
+
+Lead the handoff with **merge PR #… at SHA** or **hold**, and why. Summarize
+what changes for users, which tickets landed in the PR, what passed, what
+was left out and any deployment or rollback risks. Link the per-ticket
+evidence. If the work needs separate approvals, explain why. An unattended
+run never grants merge approval.
+
 ## While workers run
 
 - Check each new tab for startup errors, trust prompts and questions.

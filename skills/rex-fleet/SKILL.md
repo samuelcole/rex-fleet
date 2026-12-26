@@ -57,7 +57,8 @@ Check claims, worktrees and open changes. Give each coding ticket a worktree
 and a claim owner. Before dispatch, [plan which changes to verify together](../../MANAGER.md#compose-changes-before-expensive-checks).
 For compatible tickets, let workers run focused checks and hand off commits;
 the manager runs expensive shared checks once on the combined PR head.
-Reserve resources for any runs that must stay separate.
+Reserve resources for any runs that must stay separate. For [unattended runs](../../MANAGER.md#unattended-runs),
+reserve time for integration and aim to return one merge-or-hold decision.
 
 1. Set `ticket`, `model`, `worktree` (absolute path) and `brief`. Include
    scope, dependencies, acceptance checks and where to stop. Keep secrets out.
