@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import fleet from "./pi-fleet.ts";
 
-test("Pi bridge delivers mail once, when idle", async t => {
+test("Pi bridge delivers mail once, between steps or when idle", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-"));
   const address = path.join(dir, "socket");
   const sid = "pi_example";
@@ -72,4 +72,18 @@ test("Pi bridge delivers mail once, when idle", async t => {
   assert.equal(sent.length, 2);
   assert.equal(sent[0][0].customType, "rex-fleet");
   assert.deepEqual(sent[0][1], { triggerTurn: true, deliverAs: "followUp" });
+  // Busy: unread mail joins the next model call, once. Read mail doesn't.
+  idle = false;
+  await send(6);
+  await send(7);
+  await request("read", { mail: 6 });
+  handlers.turn_end({ toolResults: [] });
+  assert.equal(sent.length, 2);
+  handlers.turn_end({ toolResults: [{}] });
+  handlers.turn_end({ toolResults: [{}] });
+  idle = true;
+  tick();
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2][0].content, "Read 7");
+  assert.deepEqual(sent[2][1], { triggerTurn: true, deliverAs: "steer" });
 });

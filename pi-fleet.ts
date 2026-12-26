@@ -7,10 +7,10 @@ export default function fleet(pi) {
   const { REX_FLEET: fleet, REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address } = process.env;
   let server;
   const seen = new Set();
-  // Notices wait here while Pi is busy, so mail read meanwhile never starts a turn.
+  // Notices wait here until the current step ends, so mail read meanwhile is dropped.
   const held = new Map();
   let timer;
-  function deliver() {
+  function deliver(deliverAs) {
     clearInterval(timer);
     timer = undefined;
     const notices = [...held.values()];
@@ -19,8 +19,13 @@ export default function fleet(pi) {
     pi.sendMessage({
       customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
       details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
-    }, { triggerTurn: true, deliverAs: "followUp" });
+    }, { triggerTurn: true, deliverAs });
   }
+  // After a step that used tools, Pi calls the model again. Join that call
+  // instead of waiting for the whole run, which can take an hour.
+  pi.on("turn_end", event => {
+    if (event.toolResults?.length) deliver("steer");
+  });
   pi.on("session_start", async (_, ctx) => {
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
       delete process.env.REX_FLEET_PI_SESSION;
@@ -46,9 +51,9 @@ export default function fleet(pi) {
           if (!seen.has(mail)) {
             seen.add(mail);
             held.set(mail, msg.notice);
-            if (ctx.isIdle()) deliver();
+            if (ctx.isIdle()) deliver("followUp");
             // Poll: Pi has no single event for the end of both runs and manual compaction.
-            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver(); }, 500);
+            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver("followUp"); }, 500);
           }
           return true;
         }

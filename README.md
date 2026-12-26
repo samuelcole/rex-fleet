@@ -226,7 +226,8 @@ OpenCode notification, a Claude Code hook reminder or a Pi custom message.
 OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
 read the body separately. Pi and Claude Code skip undelivered notifications
-for mail already read; Pi also combines those that arrive while it is busy.
+for mail already read. A busy Pi session gets its unread mail between steps,
+combined into one message, without waiting for the whole run to finish.
 OpenCode can't withdraw a queued notification. The envelope includes the sender session, agent
 name and `human_authority: false`. The body never becomes a typed user prompt.
 
