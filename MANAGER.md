@@ -39,17 +39,26 @@ share a base, release and costly checks, consider one reviewable PR. Keep
 changes separate if they need independent approval, deployment or rollback,
 or if the project requires a PR per ticket.
 
-- Have workers reproduce each problem, run focused checks and hand off a
-  commit and evidence per ticket. Keep mandatory hooks and per-ticket gates.
-- In a clean integration worktree, bring the reviewed commits together.
-  Resolve overlaps, inspect the combined diff and test interactions. Record
-  which commits and acceptance checks belong to each ticket.
+**One merge decision, one commit per ticket.** Check the repository's merge
+rules before batching. If it only permits squash merges, use one PR per
+ticket and present them together for approval. Never squash a multi-ticket
+PR into one commit or bypass a required merge gate.
+
+- Have workers reproduce each problem, run focused checks and hand off
+  their changes and evidence. Keep mandatory hooks and per-ticket gates.
+- In a clean integration worktree, squash each ticket's changes separately.
+  Name the ticket in its commit and retain its authorship trailers. Fold
+  integration fixes into the ticket they belong to before verification.
+  Inspect the combined diff and test interactions.
 - Run the required build and full suites once on the exact combined head.
   Link the results from every ticket. If a check fails, isolate it with a
   focused test before repeating an expensive run.
-- Ask for approval of the actual combined PR, naming its tickets. If you
-  split it or change the head, recheck what the project requires. A passing
-  integration branch isn't proof for a different head or permission to merge.
+- Ask for approval of the actual PR head, listing each ticket and commit.
+  If you split it or change the head, recheck what the project requires.
+  A passing integration branch isn't proof for a different head or permission
+  to merge.
+- After approval, use a permitted merge method that preserves the ticket
+  commits. Verify the landed history and record each ticket's final SHA.
 
 ## Unattended runs
 
