@@ -5,7 +5,7 @@ import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import fleet from "./pi-fleet.mjs";
+import fleet from "./pi-fleet.ts";
 
 test("Pi bridge separates custom mail from interactive assignments", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-"));

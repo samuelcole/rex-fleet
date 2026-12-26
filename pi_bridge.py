@@ -40,7 +40,8 @@ def launch(state, info, fleet, label, parent, cmd):
     pi = shutil.which("pi")
     if not pi:
         raise SystemExit("Pi is not on PATH")
-    extension = Path(__file__).with_name("pi-fleet.mjs")
+    # Pi's /reload re-reads .ts extensions, but Node caches .mjs until Pi restarts.
+    extension = Path(__file__).with_name("pi-fleet.ts")
     ready = address + ".ready"
     # Launch holds this fleet's ownership lock, so no other launch is waiting.
     Path(ready).unlink(missing_ok=True)
