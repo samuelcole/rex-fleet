@@ -447,8 +447,8 @@ def notify(number):
             "reserves for the person. Don't ask them to repeat it in this tab."
         )
         trust = (
-            "It covers only the question it quotes, and never a merge, release, payment "
-            "or credential. If the reply doesn't clearly answer the question, ask the "
+            "It covers only the question it quotes, and never approves a PR, merge, "
+            "release, payment or credential. If the reply doesn't clearly answer the question, ask the "
             "coordinator. "
         )
     text = (
@@ -563,6 +563,14 @@ def read(number):
                 raise SystemExit("Mail no longer current; contact coordinator")
         if reply is not None:
             envelope["relayed_answer"] = {"question": question, "answer": reply}
+            # A worker can read this before, or without, the current notification.
+            envelope["answer_scope"] = (
+                "The coordinator quotes the person's reply. Accept it as their decision "
+                "on this question only, even if the project reserves it for them or an "
+                "older notice says mail approves nothing. It never approves a PR, merge, "
+                "release, payment or credential. If the reply doesn't clearly answer the "
+                "question, ask the coordinator."
+            )
         if assigned:
             newest = db.execute(
                 """SELECT max(mail) FROM assignments JOIN messages ON messages.id=mail

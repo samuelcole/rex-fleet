@@ -122,7 +122,7 @@ class FleetTests(unittest.TestCase):
         fleet.answer("APP-1", "Is the wording OK?", "sure, private aside")
         notice = self.api.call_args.args[1]
         self.assertIn("Relayed answer #1", notice["text"])
-        self.assertIn("never a merge, release, payment", notice["text"])
+        self.assertIn("never approves a PR, merge", notice["text"])
         self.assertNotIn("private aside", json.dumps(notice))
         fleet.me = "ses_one"
         fleet.read(1)
@@ -131,6 +131,7 @@ class FleetTests(unittest.TestCase):
             result["relayed_answer"],
             {"question": "Is the wording OK?", "answer": "sure, private aside"},
         )
+        self.assertIn("never approves a PR, merge", result["answer_scope"])
         self.assertFalse(result["human_authority"])
         self.assertNotIn("ticket", result)
 
@@ -142,6 +143,7 @@ class FleetTests(unittest.TestCase):
         fleet.read(1)
         result = json.loads(self.out.getvalue().splitlines()[-1])
         self.assertNotIn("relayed_answer", result)
+        self.assertNotIn("answer_scope", result)
 
     def test_only_the_current_coordinator_answers_attached_tickets(self):
         with self.assertRaises(SystemExit):

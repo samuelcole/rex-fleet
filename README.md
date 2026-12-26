@@ -209,7 +209,7 @@ python3 fleet.py answer APP-12 'Is "Still opening…" OK for a task that is load
 
 Quote both word for word. `read` shows them as `relayed_answer`. It settles the
 question it quotes, so the person doesn't have to repeat it in the worker's tab.
-It never covers a merge, release, payment or credential. Only the current
+It never approves a PR, merge, release, payment or credential. Only the current
 coordinator can send one, to an attached ticket. Fleet checks that at `answer`
 and again at `read`.
 
