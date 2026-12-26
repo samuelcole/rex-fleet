@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -190,14 +191,48 @@ class NamedTests(unittest.TestCase):
             self.assertNotEqual(notice["id"], api.call_args.args[1]["id"])
             self.assertEqual(fleet.label("app-1"), "release-5:app-1")
 
+    @patch("fleet.pi_call")
+    @patch("fleet.cmd")
+    def test_pi_close_waits_for_process_exit(self, cmd, call):
+        fleet.me = "pi_" + str(uuid.uuid4())
+        sid = "pi_" + str(uuid.uuid4())
+        with fleet.db:
+            fleet.db.execute(
+                "INSERT INTO workers VALUES('app-1',?,?,'block:pi')", (sid, fleet.me)
+            )
+        # Like Pi, this keeps running for a while after accepting the close.
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import sys,time; sys.stdin.read(); time.sleep(.3)"],
+            stdin=subprocess.PIPE,
+        )
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        cmd.return_value = {"child": {"pid": process.pid}}
+
+        with patch.object(fleet, "exit_timeout", 0.1):
+            with self.assertRaisesRegex(SystemExit, "still running"):
+                fleet.manage("close", "app-1")
+        self.assertEqual(fleet.worker("app-1")["block"], "block:pi")
+
+        def close(*args):
+            process.stdin.close()
+            # Reap the child, as Rex does for a pane's process.
+            threading.Thread(target=process.wait).start()
+
+        call.side_effect = close
+        fleet.manage("close", "app-1")
+        self.assertIsNotNone(process.returncode)
+        self.assertIsNone(fleet.worker("app-1")["block"])
+
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/pi")
     @patch(
         "pi_bridge.launch", side_effect=["block:manager", "block:worker", "block:again"]
     )
     @patch("fleet.pi_call")
+    @patch("fleet.cmd", return_value={"child": None})
     @patch("fleet.api", side_effect=AssertionError("unexpected OpenCode call"))
-    def test_pi_lifecycle(self, api, call, launch, which):
+    def test_pi_lifecycle(self, api, cmd, call, launch, which):
         fleet.pi_start("vendor/manager", ".")
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-1", "vendor/worker", ".")
