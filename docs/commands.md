@@ -115,10 +115,15 @@ models from `pi --list-models`, in `REX_FLEET_REVIEWERS` or with `--reviewer`.
 another vendor, use its trailer address as the vendor name.
 
 - If two vendors wrote the change, each one's commits are reviewed by the other.
+- No vendor reviews a commit it co-wrote. If both co-wrote one, you need a third
+  vendor's reviewer or `--same-vendor`.
 - A missing or unknown trailer on any commit, including a person's, stops it before
   anything runs. Merge commits are skipped, though their changes are still in the diff.
 - With no reviewer from another vendor, it stops unless you pass `--same-vendor`, and
   the report says "same vendor".
+- The reviewer gets the files as committed, whatever `.gitattributes` says, with the
+  combined diff and each commit's patch. Submodules are left out, and a symlink is a
+  file holding its target.
 - Each review is a fresh Pi session with only `read`, `grep`, `find` and `ls`, limited to
   20 minutes (`--timeout` seconds). Other harnesses can't run reviews yet. Read-only isn't
   a sandbox: it can read any file you can, and the change goes to that model's provider.

@@ -19,10 +19,13 @@ REVIEWERS = ["openai=openai/gpt-x", "anthropic=anthropic/claude-x"]
 # Stands in for Pi. It records how it was run, then answers as FAKE_PI says.
 FAKE_PI = f"""#!{sys.executable}
 import json, os, sys, time
+from pathlib import Path
+read = lambda root: {{str(p.relative_to(root)): p.read_text() for p in Path(root).rglob("*") if p.is_file()}}
 brief = sys.argv[sys.argv.index("-p") + 1]
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(dict(argv=sys.argv[1:], brief=brief, files=os.listdir(),
-        fleet=os.getenv("REX_FLEET_PI_SESSION"))) + "\\n")
+        fleet=os.getenv("REX_FLEET_PI_SESSION"), tree=read("."),
+        commits=read("../commits"), patch=Path("../change.patch").read_text())) + "\\n")
 kind = os.environ["FAKE_PI"]
 if kind == "sleep":
     time.sleep(30)
@@ -115,11 +118,50 @@ class ReviewTests(unittest.TestCase):
             self.assertIn(f"ones to review: {commit}\n", briefs[model])
 
     def test_unclear_authors_stop_before_any_review(self):
+        # Each in its own range, so one can't hide behind the other.
         for authors in ([], ["Someone <someone@example.com>"]):
-            self.commit("change", *authors)
-            with self.assertRaisesRegex(SystemExit, "Co-Authored-By"):
+            self.base = self.git("rev-parse", "HEAD")
+            commit = self.commit("change", *authors)
+            with self.assertRaisesRegex(SystemExit, f"Co-Authored-By.*\n  {commit[:12]}"):
                 self.run_review()
         self.assertEqual(self.calls(), [])
+
+    def test_nobody_reviews_a_commit_they_co_wrote(self):
+        self.commit("pair", CLAUDE, GPT)
+        with self.assertRaisesRegex(SystemExit, "--same-vendor"):
+            self.run_review()
+        self.assertEqual(self.calls(), [])
+        _, reports = self.run_review("--same-vendor")
+        self.assertEqual(["(same vendor)" in r for r in reports], [True, True])
+        third = "other@example.com=other/model"
+        _, reports = self.run_review(reviewers=[*REVIEWERS, third])
+        self.assertEqual(["(same vendor)" in r for r in reports], [False, False])
+        for call in self.calls()[2:]:
+            self.assertIn("other/model", call["argv"])
+
+    def test_the_reviewer_gets_the_files_as_committed(self):
+        (self.repo / ".gitattributes").write_text(
+            "hidden.py export-ignore\nstamp.py export-subst\napp.py -diff\n"
+        )
+        (self.repo / "hidden.py").write_text("secret = 1\n")
+        (self.repo / "stamp.py").write_text("# $Format:%H$\n")
+        self.commit("change", CLAUDE)
+        self.run_review()
+        (call,) = self.calls()
+        self.assertEqual(call["tree"]["hidden.py"], "secret = 1\n")
+        self.assertEqual(call["tree"]["stamp.py"], "# $Format:%H$\n")
+        self.assertIn("+# change", call["patch"])
+
+    def test_each_commit_has_its_own_patch(self):
+        first = self.commit("one", CLAUDE)
+        second = self.commit("two", GPT)
+        self.run_review()
+        for call in self.calls():
+            patches = call["commits"]
+            self.assertEqual(set(patches), {f"{first}.patch", f"{second}.patch"})
+            self.assertIn("+# one", patches[f"{first}.patch"])
+            self.assertNotIn("+# two", patches[f"{first}.patch"])
+            self.assertIn("commits/HASH.patch", call["brief"])
 
     def test_same_vendor_needs_a_flag_and_says_so(self):
         self.commit("change", CLAUDE)
