@@ -112,6 +112,14 @@ def active(cmd):
     }
 
 
+def has_history(sid):
+    """False only if Claude Code never saved this conversation, such as after
+    declining the trust prompt. It can't resume one of those."""
+    home = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    projects = home / "projects"
+    return not projects.is_dir() or any(projects.glob(f"*/{sid[7:]}.jsonl"))
+
+
 def launch(state, info, fleet, label, parent, cmd, resume):
     sid = info["sid"]
     if sid in active(cmd):
@@ -155,7 +163,7 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         f"REX_FLEET_CLAUDE_SESSION={sid}",
         "--",
         shutil.which("claude"),
-        "--resume" if resume else "--session-id",
+        "--resume" if resume and has_history(sid) else "--session-id",
         sid[7:],
         "--name",
         label,

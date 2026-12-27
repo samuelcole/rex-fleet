@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -67,8 +66,9 @@ class NamedTests(unittest.TestCase):
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/claude")
     @patch("fleet.cmd")
+    @patch("claude_bridge.has_history", return_value=True)
     @patch("fleet.api", side_effect=AssertionError("unexpected OpenCode call"))
-    def test_native_claude_manager_and_worker(self, api, cmd, which):
+    def test_native_claude_manager_and_worker(self, api, history, cmd, which):
         cmd.side_effect = [
             [],
             {"block_ids": ["b1"]},
@@ -87,6 +87,11 @@ class NamedTests(unittest.TestCase):
         with patch("claude_bridge.wake") as wake:
             fleet.send("app-2", "private")
             wake.assert_called_once_with(fleet.state, fleet.worker("app-2")["sid"], 1)
+        history.return_value = False
+        fleet.attach("app-2")
+        self.assertIn("--session-id", cmd.call_args.args)
+        history.return_value = True
+        cmd.side_effect = [[], {"block_ids": ["b3"]}]
         fleet.attach("app-2")
         self.assertIn("--resume", cmd.call_args.args)
         self.assertIn(fleet.worker("app-2")["sid"][7:], cmd.call_args.args)
