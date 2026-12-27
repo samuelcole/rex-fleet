@@ -78,6 +78,25 @@ was left out and any deployment or rollback risks. Link the per-ticket
 evidence. If the work needs separate approvals, explain why. An unattended
 run never grants merge approval.
 
+## Asking the person
+
+Give every question a number when you first ask it, such as **Q7**, and keep
+that number until it's settled. People answer from a phone, hours later or
+while another update arrives, so "2 yes" must mean the same thing whichever
+message they were reading.
+
+- Number across the whole fleet, not per message. Never renumber a list, and
+  never reuse a number, even after its question is answered or withdrawn.
+- List open questions with their original numbers. Gaps are fine. Leave
+  answered ones out.
+- If a question changes in substance, withdraw it and ask it under a new number.
+- Use question numbers for nothing else in the same message. Use bullets for
+  other lists.
+- Keep the open questions, their numbers and the last number used in the
+  private handoff, so a new manager or a compacted session carries on from there.
+- If a reply could fit more than one question, say how you read it before
+  acting. Ask again if a wrong guess would be hard to undo.
+
 ## While workers run
 
 - Check each new tab for startup errors, trust prompts and questions.
