@@ -119,6 +119,8 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         "It may start tickets without asking the person each time. "
         "Workers send coordinator MESSAGE. The coordinator passes on the person's "
         "reply with answer TICKET QUESTION REPLY, quoted word for word. "
+        "It gives each question for the person its own number, such as Q7, and "
+        "keeps it until it's settled: never renumber or reuse one. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
     return cmd(
