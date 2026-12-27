@@ -117,6 +117,9 @@ must mean the same thing in every message since their last reply.
   exit codes. Read representative outputs and inspect screenshots for
   visible changes. Record discrepancies, failures, retries and untested cases.
   Recheck the combined result when changes overlap.
+- For a second opinion, run [`review`](docs/commands.md#cross-vendor-review) once on
+  the final head. It costs tokens. Check findings against the code before fixing
+  them. "NOT reviewed" is not a pass, and no report approves a merge.
 - Keep one owner for operations such as merging or publishing. Confirm
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.

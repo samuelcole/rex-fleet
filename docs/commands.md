@@ -101,6 +101,34 @@ Use Fleet to close and reopen workers. Closing tabs by hand, or switching conver
 inside one, leaves Fleet's records out of date. A closed OpenCode session can still
 receive mail and run.
 
+## Cross-vendor review
+
+```sh
+export REX_FLEET_REVIEWERS='openai=PROVIDER/MODEL anthropic=PROVIDER/MODEL'
+fleet.py review origin/main HEAD
+```
+
+`review` reads who wrote `BASE..HEAD` from the `Co-Authored-By` trailers and picks a
+reviewer from another vendor. Name each reviewer as `VENDOR=provider/model`, using
+models from `pi --list-models`, in `REX_FLEET_REVIEWERS` or with `--reviewer`.
+`anthropic` and `openai` stand for `noreply@anthropic.com` and `codex@openai.com`. For
+another vendor, use its trailer address as the vendor name.
+
+- If two vendors wrote the change, each one's commits are reviewed by the other.
+- A missing or unknown trailer on any commit, including a person's, stops it before
+  anything runs. Merge commits are skipped, though their changes are still in the diff.
+- With no reviewer from another vendor, it stops unless you pass `--same-vendor`, and
+  the report says "same vendor".
+- Each review is a fresh Pi session with only `read`, `grep`, `find` and `ls`, limited to
+  20 minutes (`--timeout` seconds). Other harnesses can't run reviews yet. Read-only isn't
+  a sandbox: it can read any file you can, and the change goes to that model's provider.
+
+Reports go to `~/.local/share/rex-fleet/reviews` (`--out`), one per author vendor, with
+the base, head, authors, reviewer, exit state and findings. A timeout, error, empty
+answer or answer without a verdict, such as a refusal, is **NOT reviewed**, and the
+command exits 1. Findings don't change the exit code. A report approves nothing and
+blocks nothing, and a new head makes it out of date.
+
 ## Change coordinators
 
 This is for OpenCode. For Pi and Claude Code, resume the same coordinator.
