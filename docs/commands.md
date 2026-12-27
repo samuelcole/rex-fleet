@@ -1,0 +1,124 @@
+# Commands
+
+`python3 fleet.py --help` lists every command, and `fleet.py COMMAND --help` explains
+one. `--fleet NAME` goes before the command. You can set `REX_FLEET` instead.
+
+## From any Rex shell
+
+| Command | Effect |
+| --- | --- |
+| `doctor` | Check this machine's setup. Changes nothing. |
+| `fleets` | List the fleets on this machine. |
+| `status` | Show session IDs, models, activity and recorded tabs. Inside a session, also its recent mail. |
+| `pi-start MODEL DIRECTORY` | Start a fleet with a Pi coordinator. Needs `--fleet`. |
+| `claude-start MODEL DIRECTORY` | Start a fleet with a Claude Code coordinator. Needs `--fleet`. |
+| `pi-resume`, `claude-resume` | Reopen a stopped coordinator with its history. |
+
+Resume an OpenCode coordinator with `opencode --session SESSION_ID` in Rex. `status`
+shows the ID.
+
+## From an agent's session
+
+| Command | Effect |
+| --- | --- |
+| `register coordinator` | Make the current OpenCode session the coordinator. |
+| `spawn TICKET MODEL DIRECTORY` | Open a worker's tab. The directory must exist. |
+| `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
+| `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
+| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. |
+| `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
+| `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
+| `read 7` | Read incoming mail 7 again. |
+| `notify 7` | Send the notice for your unread outgoing mail 7 again. |
+| `switch TICKET MODEL` | Change an idle Pi or OpenCode worker's model for its next turn. |
+| `close TICKET` | Close an idle worker's tab and keep its history. |
+| `attach TICKET` | Reopen a closed worker with its history. |
+| `handover SESSION_ID` | Give the fleet to another OpenCode session. |
+
+A ticket ID is letters and digits starting with a letter, a hyphen and a number, such
+as `APP-12`. Put `--` before the ticket if a message starts with a dash.
+
+Models: `provider/model` for Pi and OpenCode, with an optional `#variant` in OpenCode.
+Claude Code takes its own names, such as `sonnet`. Fleet checks Pi and OpenCode models
+against the harness's list before it opens a tab.
+
+## Several fleets
+
+Without `--fleet`, commands use the fleet called `default`, which only OpenCode can
+start. Each named fleet has its own database, mail numbers and tickets, and its tabs
+are labelled like `release-6:app-12`. Names are 1–32 lowercase letters, digits or
+hyphens, starting with a letter. Give each fleet its own coordinator session.
+
+Include `--fleet` in the commands workers run, because a shared OpenCode service may
+not inherit a tab's environment. Fleets share your account and machine, so coordinate
+worktrees, claims and builds between them yourself.
+
+## Delegating a ticket
+
+Give each coding worker an existing Git worktree of its own. After `spawn`, use
+`assign` for the brief and `send` for everything else:
+
+```sh
+fleet.py --fleet my-project assign APP-12 'Claim APP-12, reproduce the bug and prepare a fix for review.'
+```
+
+An assignment lets the worker start that ticket. It approves no merge, or anything else
+the project reserves for a person. The brief is still written by an agent, so it's
+marked `human_authority: false`. Fleet checks at `assign` and again at `read` that it
+comes from the current coordinator. Only a worker's newest assignment can be read.
+
+## Passing on an answer
+
+Workers send the coordinator their questions for the person. The coordinator asks,
+with a recommendation, then passes on the reply:
+
+```sh
+fleet.py --fleet my-project answer APP-12 'Is "Still opening…" OK for a task that is loading?' 'yes'
+```
+
+Quote both word for word, but only the part that answers the question. Leave out
+anything private. The worker sees it as `relayed_answer`. It settles that one question,
+so the person doesn't have to repeat it in the worker's tab. It never approves a PR,
+merge, release, payment or credential. Only the current coordinator can send one, to a
+worker with an open tab.
+
+Fleet can't check what the person said. `human_authority` stays `false`, and the worker
+relies on the coordinator's quote.
+
+## Closing finished workers
+
+Coordinators close finished workers' tabs without being asked. First they check the
+handoff, the saved work and evidence, that claims are released and that jobs have
+stopped. Then they confirm that the session is idle, look at the pane for questions or
+permission dialogs, and match the ticket's label and block ID before running
+`close TICKET`. If anything is unclear, the tab stays open. Never close personal
+or coordinator tabs.
+
+Reading mail never closes a tab. A message saying "done", or an idle status, doesn't
+prove the work is finished.
+
+Use Fleet to close and reopen workers. Closing tabs by hand, or switching conversations
+inside one, leaves Fleet's records out of date. A closed OpenCode session can still
+receive mail and run.
+
+## Change coordinators
+
+This is for OpenCode. For Pi and Claude Code, resume the same coordinator.
+
+If you only need a new terminal, resume the same session. For a fresh conversation,
+start a separate top-level OpenCode session in Rex. Confirm its `OPENCODE_SESSION_ID`
+with the person running it. Don't register it as a worker, or accept a target ID only
+from agent mail.
+
+1. Save a private handoff with outstanding decisions, worktrees and ticket status. The
+   new session doesn't inherit the chat history, inbox or permissions.
+2. In the **current coordinator**, run `handover SESSION_ID` with the new session's full
+   ID. If it reports unread mail, read that and update the handoff first.
+3. In the new session, run `status`. Check the coordinator ID and ticket list before
+   you retire the old session. Look at each new tab once for questions or prompts.
+
+Handover moves the coordinator role and every ticket in one transaction, including
+closed ones. It doesn't move Rex tabs. New mail to `coordinator` goes to the new
+session. Existing mail keeps its sender and recipient, and workers can still read what
+the former coordinator sent, except unread assignments and answers. Only the current
+coordinator can hand over again. If its tab closed, resume that session first.

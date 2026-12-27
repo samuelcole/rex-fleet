@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading list</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f6f4f; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { margin-bottom: .25rem; }
+  form { display: flex; gap: .75rem; margin: 1.5rem 0 .5rem; }
+  input, select { font: inherit; padding: .4rem .6rem; }
+  input { flex: 1; min-width: 0; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: 1rem; padding: .6rem .75rem; border-radius: .5rem; }
+  li[aria-selected=true] { background: var(--accent); color: white; }
+  li span { flex: 1; }
+  li small { opacity: .75; }
+  .done span { text-decoration: line-through; }
+</style>
+<h1>Reading list</h1>
+<div id="count" role="status"></div>
+<form>
+  <input id="filter" type="search" aria-label="Filter books">
+  <select id="sort" aria-label="Sort books">
+    <option value="listed">As listed</option>
+    <option value="title">Title</option>
+    <option value="author">Author</option>
+    <option value="year">Year</option>
+  </select>
+</form>
+<ul id="books" role="listbox" aria-label="Books" tabindex="0"></ul>
+<p id="hint"></p>
+<script src="books.js"></script>
+<script src="features/filter.js"></script>
+<script src="features/sort.js"></script>
+<script src="features/keys.js"></script>
+<script src="app.js"></script>
+</html>

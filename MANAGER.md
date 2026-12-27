@@ -1,8 +1,10 @@
 # Running a fleet
 
 Use this checklist when starting or taking over a fleet. See the
-[command reference](README.md#running-a-fleet) for the CLI. Follow the project's
-rules and the operator's instructions throughout.
+[command reference](docs/commands.md) for the CLI, and
+[How we manage agents](docs/managing-agents.md) for the reasons behind it. Follow the
+project's rules and the operator's instructions throughout. Where this checklist
+mentions an issue tracker or pull requests, use whatever the project has.
 
 ## Before assigning work
 
@@ -13,7 +15,7 @@ rules and the operator's instructions throughout.
    harnesses or managers grants no new authority.
 2. Run `fleets` and `status` for the relevant fleet. Compare with
    `rex window list`. Fleet only knows about registered sessions on this
-   machine. Check the shared issue tracker for claims, open changes and
+   machine. Check the issue tracker, if there is one, for claims, open changes and
    dependencies across machines. Resume existing work where possible.
 3. Check free disk, memory pressure and any shared build, test or provider
    limits. Agree on who owns constrained resources. Queue expensive jobs
@@ -142,7 +144,7 @@ watchers, locks and queues: record their owner, lifetime and how to check
 or resume them. Confirm what is still running before restarting anything.
 Stop only processes you own.
 
-Fleet's [handover](README.md#change-managers) transfers local OpenCode
+Fleet's [handover](docs/commands.md#change-coordinators) transfers local OpenCode
 ownership. It does not migrate conversations, files or processes to another
 computer. On a new machine, verify access to the work and coordinate the
 transfer of claims before starting replacements.

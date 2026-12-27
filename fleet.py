@@ -10,6 +10,7 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 import uuid
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve()
 fleet_name = "default"
+tools = {"pi": "Pi", "claude": "Claude Code", "opencode": "OpenCode"}
 exit_timeout = 15
 # Agents' shell tools cut long output, which would hide mail already marked read.
 read_limit = 40000
@@ -51,11 +53,75 @@ def command():
     return base if fleet_name == "default" else f"{base} --fleet {fleet_name}"
 
 
-def fleets():
+def fleet_names():
     root = Path.home() / ".local/share/rex-fleet"
-    for path in [root / "fleet.sqlite3", *sorted(root.glob("fleets/*/fleet.sqlite3"))]:
-        if path.is_file():
-            print("default" if path.parent == root else path.parent.name)
+    paths = [root / "fleet.sqlite3", *sorted(root.glob("fleets/*/fleet.sqlite3"))]
+    return [
+        "default" if path.parent == root else path.parent.name
+        for path in paths
+        if path.is_file()
+    ]
+
+
+def fleets():
+    names = fleet_names()
+    for name in names:
+        print(name)
+    if not names:
+        print("No fleets yet. To check your setup, run doctor.", file=sys.stderr)
+
+
+def check_model(tool, ref, directory):
+    """Catch a mistyped model before it uses up a ticket name or a fleet name."""
+    path = shutil.which(tool)
+    args = ["--list-models"] if tool == "pi" else ["models"]
+    try:
+        out = subprocess.run(
+            [path, *args],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        ).stdout
+    except (OSError, TypeError, subprocess.SubprocessError):
+        return  # Can't list models, so leave it to the harness.
+    rows = [line.split() for line in out.splitlines()]
+    if tool == "pi":
+        known = {"/".join(row[:2]) for row in rows[1:] if len(row) > 1}
+    else:
+        known = {row[0] for row in rows if len(row) == 1 and "/" in row[0]}
+    # Pi also accepts a thinking level, as in provider/model:high.
+    name = ref.partition("#")[0]
+    if known and name not in known and name.rpartition(":")[0] not in known:
+        raise SystemExit(
+            f"{tool} doesn't list the model {name}. "
+            f"To see the ones you can use, run: {tool} {args[0]}"
+        )
+
+
+def check_start(tool, ref, directory):
+    """Everything that can be checked before a new fleet is written to disk."""
+    if sys.version_info < (3, 10):
+        raise SystemExit(f"Use Python 3.10 or later; this is {sys.version.split()[0]}")
+    if fleet_name == "default":
+        raise SystemExit(
+            f"Name the fleet: fleet.py --fleet my-project {tool}-start MODEL DIRECTORY"
+        )
+    rex_block()
+    if not Path(directory).is_dir():
+        raise SystemExit(f"No such directory: {directory}")
+    if not shutil.which(tool):
+        raise SystemExit(f"{tools[tool]} is not on PATH")
+    # macOS limits socket paths to 103 bytes. This is the longest one Fleet uses.
+    root = Path.home() / ".local/share/rex-fleet"
+    if len(os.fsencode(root / "pi" / ("x" * 32 + ".ready"))) > 103:
+        raise SystemExit(f"The path to {root} is too long for a local socket")
+    if tool == "pi":
+        pi_model(ref)
+        check_model("pi", ref, directory)
+    else:
+        claude_model(ref)
 
 
 def label(name):
@@ -70,18 +136,33 @@ def is_claude(sid):
     return sid.startswith("claude_")
 
 
+def harness(sid):
+    return "Pi" if is_pi(sid) else "Claude Code" if is_claude(sid) else "OpenCode"
+
+
 def pi_call(sid, action, **params):
     from pi_bridge import request
 
     return request(state, sid, action, **params)
 
 
+def pi_model(ref):
+    model(ref)
+    if "#" in ref:
+        raise SystemExit("Use provider/model for Pi, without a #variant")
+
+
+def claude_model(ref):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\[1m\])?", ref):
+        raise SystemExit(
+            "Use a Claude Code model such as opus or sonnet, without a provider"
+        )
+
+
 def pi_new(name, ref, directory, manager):
     if not shutil.which("pi"):
         raise SystemExit("Pi is not on PATH")
-    model(ref)
-    if "#" in ref:
-        raise SystemExit("Use provider/model for Pi")
+    pi_model(ref)
     sid = "pi_" + str(uuid.uuid4())
     db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
     db.execute("INSERT INTO pi_sessions VALUES(?,?,?)", (sid, str(directory), ref))
@@ -90,8 +171,7 @@ def pi_new(name, ref, directory, manager):
 def claude_new(name, ref, directory, manager):
     if not shutil.which("claude"):
         raise SystemExit("Claude Code is not on PATH")
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\[1m\])?", ref):
-        raise SystemExit("Use a Claude Code model such as opus or sonnet")
+    claude_model(ref)
     sid = "claude_" + str(uuid.uuid4())
     db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
     db.execute("INSERT INTO claude_sessions VALUES(?,?,?)", (sid, str(directory), ref))
@@ -126,7 +206,7 @@ def claude_resume():
     with ownership_lock():
         row = worker("coordinator")
         if not is_claude(row["sid"]):
-            raise SystemExit("This fleet does not use Claude Code")
+            raise SystemExit(f"This fleet's manager uses {harness(row['sid'])}")
         claude_record(row)
 
 
@@ -139,17 +219,43 @@ def pi_start(ref, directory):
 
 
 def start_local(ref, directory, create, resume):
-    if fleet_name == "default":
-        raise SystemExit("Choose a named fleet with --fleet NAME")
-    rex_block()
     path = Path(directory).resolve(strict=True)
-    if not path.is_dir():
-        raise SystemExit("Invalid directory")
     with ownership_lock():
-        if db.execute("SELECT 1 FROM workers").fetchone():
-            raise SystemExit("Fleet already exists; resume its manager instead")
+        rows = db.execute("SELECT * FROM workers").fetchall()
+        if rows and not never_opened(rows):
+            kind = "claude" if is_claude(rows[0]["sid"]) else "pi"
+            how = (
+                "resume its OpenCode session (see status)"
+                if harness(rows[0]["sid"]) == "OpenCode"
+                else f"resume its manager with {kind}-resume"
+            )
+            raise SystemExit(
+                f"Fleet {fleet_name} already exists; {how}, or choose another name"
+            )
+        # An earlier start failed before a tab opened. Start again from scratch.
+        db.execute("DELETE FROM workers")
         create("coordinator", ref, path, None)
-    resume()
+    try:
+        resume()
+    except (OSError, subprocess.SubprocessError):
+        print(
+            "The manager's tab didn't open. Fix the error, then run the same "
+            "command again.",
+            file=sys.stderr,
+        )
+        raise
+    print("Opened the manager's tab. Look there for a trust or sign-in prompt.")
+
+
+def never_opened(rows):
+    """A manager that was recorded, but never got a tab, a ticket or any mail."""
+    return (
+        len(rows) == 1
+        and (is_pi(rows[0]["sid"]) or is_claude(rows[0]["sid"]))
+        and not rows[0]["block"]
+        and not db.execute("SELECT 1 FROM messages").fetchone()
+        and not db.execute("SELECT 1 FROM claude_started").fetchone()
+    )
 
 
 def pi_record(row):
@@ -165,7 +271,7 @@ def pi_resume():
     with ownership_lock():
         row = worker("coordinator")
         if not is_pi(row["sid"]):
-            raise SystemExit("This fleet uses OpenCode")
+            raise SystemExit(f"This fleet's manager uses {harness(row['sid'])}")
         pi_record(row)
 
 
@@ -185,7 +291,7 @@ def model(ref):
     provider, _, name = ref.partition("/")
     name, _, variant = name.partition("#")
     if not provider or not name:
-        raise SystemExit("Use provider/model or provider/model#variant")
+        raise SystemExit("Use provider/model, such as openai/gpt-5.4-mini")
     return dict(
         providerID=provider, id=name, **({"variant": variant} if variant else {})
     )
@@ -195,14 +301,17 @@ def worker(name):
     name = name.lower()
     row = db.execute("SELECT * FROM workers WHERE name=?", (name,)).fetchone()
     if not row:
-        raise SystemExit("Unknown worker")
+        names = ", ".join(r["name"] for r in db.execute("SELECT name FROM workers"))
+        raise SystemExit(f"No {name} in this fleet. It has: {names or 'no sessions'}")
     return row
 
 
 def myself():
     row = db.execute("SELECT * FROM workers WHERE sid=?", (me,)).fetchone()
     if not row:
-        raise SystemExit("Register this OpenCode session first")
+        raise SystemExit(
+            f"This session isn't in fleet {fleet_name}. Check --fleet, or register it"
+        )
     return row["name"]
 
 
@@ -250,17 +359,25 @@ def register(name, sid, manager):
         raise SystemExit("Use pi-start or claude-start for a new fleet")
     if manager is None and name != "coordinator":
         raise SystemExit("Register coordinator once per fleet")
+    if manager is None and not os.getenv("REX_BLOCK"):
+        print(
+            "Note: REX_BLOCK isn't set, so spawn can't open tabs. "
+            "Start OpenCode from a Rex tab.",
+            file=sys.stderr,
+        )
     with db:
         if (
             manager is None
             and db.execute("SELECT 1 FROM workers WHERE name=?", (name,)).fetchone()
         ):
             if worker(name)["sid"] == sid:
+                print(f"Already the coordinator of fleet {fleet_name}")
                 return
             raise SystemExit(
                 "Resume the existing coordinator or have it run handover; see status"
             )
         db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
+    print(f"Registered {name} in fleet {fleet_name}")
 
 
 @ownership_lock()
@@ -302,18 +419,21 @@ def attach(name):
 
 def rex_block():
     if not os.getenv("REX_BLOCK"):
-        raise SystemExit("Start the coordinator in Rex; REX_BLOCK is missing")
+        raise SystemExit("Run this from a Rex tab; REX_BLOCK isn't set")
     return os.environ["REX_BLOCK"]
 
 
 def spawn(name, ref, directory):
     name = name.lower()
     if not re.fullmatch("[a-z][a-z0-9]{0,15}-[1-9][0-9]{0,10}", name):
-        raise SystemExit("Use the ticket ID, e.g. APP-123")
+        raise SystemExit("Use a ticket ID such as APP-123. Any letters will do")
     rex_block()
-    path = Path(directory).resolve(strict=True)
-    if not path.is_dir():
-        raise SystemExit("Invalid directory")
+    if not Path(directory).is_dir():
+        raise SystemExit(f"No such directory: {directory}")
+    path = Path(directory).resolve()
+    if not is_claude(me):
+        model(ref)
+        check_model("pi" if is_pi(me) else "opencode", ref, path)
     with ownership_lock():
         if myself() != "coordinator":
             raise SystemExit("Only the coordinator creates ticket sessions")
@@ -631,7 +751,14 @@ def status():
         print("Manager checklist:", here.with_name("MANAGER.md"))
     active = None
     claude_active = None
-    for row in db.execute("SELECT * FROM workers"):
+    rows = db.execute("SELECT * FROM workers").fetchall()
+    if not rows:
+        print("No sessions. Start a manager with pi-start, claude-start or register.")
+    elif never_opened(rows):
+        print("The manager's tab never opened. Run the start command again.")
+    elif len(rows) == 1:
+        print("No tickets yet. The manager adds them with spawn.")
+    for row in rows:
         sid = row["sid"]
         if is_claude(sid):
             from claude_bridge import active as sessions
@@ -678,39 +805,105 @@ def broadcast(text, names):
         send(name, text)
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--fleet", default=os.getenv("REX_FLEET", "default"))
-commands = parser.add_subparsers(required=True)
-for action, fields, fn in [
-    ("fleets", "", fleets),
-    ("claude-start", "model directory", claude_start),
-    ("claude-resume", "", claude_resume),
-    ("pi-start", "model directory", pi_start),
-    ("pi-resume", "", pi_resume),
-    ("register", "name", lambda name: register(name, me, None)),
-    ("handover", "session_id", handover),
-    ("spawn", "name model directory", spawn),
-    ("attach", "name", attach),
-    ("switch", "name model", lambda n, m: manage("switch", n, m)),
-    ("close", "name", lambda n: manage("close", n)),
-    ("send", "name body", send),
-    ("assign", "name body", assign),
-    ("answer", "name question reply", answer),
-    ("read", "id", read),
-    ("notify", "id", notify),
-    ("broadcast", "body names", broadcast),
-    ("status", "", status),
+parser = argparse.ArgumentParser(
+    prog="fleet.py",
+    description=__doc__,
+    formatter_class=argparse.RawDescriptionHelpFormatter,
+    epilog="""first run:
+  fleet.py doctor
+  fleet.py --fleet my-project pi-start openai/gpt-5.4-mini ~/code/my-project
+  fleet.py --fleet my-project claude-start sonnet ~/code/my-project
+  fleet.py --fleet my-project register coordinator     (OpenCode, from its shell tool)
+
+You run doctor, fleets, status and the start and resume commands from a Rex tab.
+Agents run the rest from their own sessions. Guide: docs/commands.md""",
+)
+parser.add_argument(
+    "--fleet",
+    metavar="NAME",
+    default=os.getenv("REX_FLEET", "default"),
+    help="which fleet to use; goes before the command (default: $REX_FLEET or default)",
+)
+commands = parser.add_subparsers(required=True, metavar="COMMAND", dest="action")
+model_help = (
+    "Pi: provider/model from pi --list-models. "
+    "OpenCode: provider/model[#variant] from opencode models. "
+    "Claude Code: opus, sonnet or a full model name"
+)
+field_help = {
+    "model": model_help,
+    "directory": "where the session works; give each coding ticket its own worktree",
+    "session_id": "the new manager's OpenCode session ID",
+    "id": "mail number",
+    "body": "the text, quoted as one argument",
+    "names": "ticket IDs",
+    "question": "the question the person saw, word for word",
+    "reply": "the person's reply, word for word",
+}
+ticket_help = "ticket ID such as APP-12"
+for action, fields, fn, about in [
+    ("doctor", "", None, "check this machine's setup without changing anything"),
+    ("fleets", "", fleets, "list the fleets on this machine"),
+    ("status", "", status, "show sessions, models, tabs and recent mail"),
+    ("pi-start", "model directory", pi_start, "start a fleet with a Pi manager"),
+    ("pi-resume", "", pi_resume, "reopen a stopped Pi manager"),
+    (
+        "claude-start",
+        "model directory",
+        claude_start,
+        "start a fleet with a Claude Code manager",
+    ),
+    ("claude-resume", "", claude_resume, "reopen a stopped Claude Code manager"),
+    (
+        "register",
+        "name",
+        lambda name: register(name, me, None),
+        "make this OpenCode session the manager",
+    ),
+    ("handover", "session_id", handover, "give the fleet to another OpenCode session"),
+    ("spawn", "name model directory", spawn, "open a worker's tab for a ticket"),
+    ("assign", "name body", assign, "tell a worker to start its ticket"),
+    ("answer", "name question reply", answer, "pass on the person's reply"),
+    ("send", "name body", send, "send mail to a ticket or the coordinator"),
+    ("broadcast", "body names", broadcast, "send the same mail to several workers"),
+    ("read", "id", read, "read all unread mail, or one by number"),
+    ("notify", "id", notify, "send the notice for unread mail again"),
+    (
+        "switch",
+        "name model",
+        lambda n, m: manage("switch", n, m),
+        "change an idle worker's model",
+    ),
+    ("close", "name", lambda n: manage("close", n), "close an idle worker's tab"),
+    ("attach", "name", attach, "reopen a closed worker's tab"),
 ]:
-    sub = commands.add_parser(action)
+    sub = commands.add_parser(action, help=about, description=about.capitalize() + ".")
     for field in fields.split():
+        about = field_help.get(field, ticket_help)
+        if field == "name" and action == "register":
+            about = "always coordinator"
+        elif field == "name" and action == "send":
+            about = "ticket ID, or coordinator"
         sub.add_argument(
             field,
             type=int if field == "id" else str,
             nargs={"names": "+"}.get(field, "?" if action == "read" else None),
+            help=about,
         )
-    sub.set_defaults(fn=fn, fields=fields.split(), action=action)
+    sub.set_defaults(fn=fn, fields=fields.split())
+
+
+def fail(text):
+    """Like parser.error, without printing the usage of every command."""
+    parser.exit(2, f"fleet.py: {text}\n")
+
+
 if __name__ == "__main__":
     args = parser.parse_args()
+    if args.action == "doctor":
+        from doctor import main
+
+        raise SystemExit(main(fleet_names()))
     if args.action == "fleets":
         fleets()
         raise SystemExit
@@ -721,7 +914,7 @@ if __name__ == "__main__":
         and args.action
         not in ("status", "pi-start", "pi-resume", "claude-start", "claude-resume")
     ):
-        parser.error("Use the session's own fleet")
+        fail(f"this session belongs to fleet {os.getenv('REX_FLEET')}; use that name")
     me = (
         os.getenv("REX_FLEET_CLAUDE_SESSION")
         or os.getenv("REX_FLEET_PI_SESSION")
@@ -734,20 +927,40 @@ if __name__ == "__main__":
         claude_resume,
         status,
     ):
-        parser.error("Run from a registered session's shell tool")
+        if args.action == "register":
+            fail(
+                "register is for OpenCode, which runs it with its own shell tool. "
+                "For Pi or Claude Code, use pi-start or claude-start"
+            )
+        fail(
+            f"{args.action} runs inside a fleet session. Ask the manager to run it. "
+            "From a plain shell, try status"
+        )
     os.umask(0o077)
     state = registry(fleet_name, Path.home() / ".local/share/rex-fleet")
     if (
         args.action not in ("pi-start", "claude-start", "register")
         and not (state / "fleet.sqlite3").exists()
     ):
-        parser.error("Unknown fleet")
+        names = ", ".join(fleet_names())
+        fail(
+            f"no fleet called {fleet_name}. "
+            + (f"There is: {names}" if names else "There are none yet; try doctor")
+        )
+    if args.action in ("pi-start", "claude-start"):
+        check_start(args.action.partition("-")[0], args.model, args.directory)
+    if args.action == "register" and args.name != "coordinator":
+        fail("only coordinator can be registered; the manager adds tickets with spawn")
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     db = sqlite3.connect(state / "fleet.sqlite3", timeout=30)
     db.row_factory = sqlite3.Row
     try:
         db.executescript(schema)
         args.fn(*(getattr(args, field) for field in args.fields))
+    except subprocess.CalledProcessError as exc:
+        # The full command can hold a whole system prompt. Its own error is above.
+        failed = " ".join(map(str, exc.cmd[:3]))
+        raise SystemExit(f"{failed} failed with exit code {exc.returncode}") from exc
     except (OSError, sqlite3.Error, subprocess.SubprocessError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     finally:

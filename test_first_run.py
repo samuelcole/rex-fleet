@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What a new user meets first: errors, doctor and the example project."""
+
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+solutions = {
+    "app-1": (
+        "filter",
+        """globalThis.filterBooks = (books, query) => {
+  const text = query.trim().toLowerCase();
+  return books.filter(b => `${b.title}\\n${b.author}`.toLowerCase().includes(text));
+};""",
+    ),
+    "app-2": (
+        "sort",
+        """const sortKey = { title: b => b.title.replace(/^(The|A) /, ""), author: b => b.author, year: b => b.year };
+globalThis.sortBooks = (books, order) => {
+  const key = sortKey[order];
+  if (!key) return [...books];
+  return [...books].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+};
+globalThis.defaultSort = "title";""",
+    ),
+    "app-3": (
+        "keys",
+        """globalThis.nextIndex = (key, index, count) => {
+  if (!count) return -1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return Math.min(index + 1, count - 1);
+  if (key === "ArrowUp") return index < 0 ? count - 1 : Math.max(index - 1, 0);
+  return index;
+};""",
+    ),
+}
+
+
+class FirstRunTests(unittest.TestCase):
+    def setUp(self):
+        # A short path, because macOS limits the length of socket paths.
+        self.home = Path(tempfile.mkdtemp(prefix="rf", dir="/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, self.home)
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        self.state = self.home / ".local/share/rex-fleet"
+
+    def tool(self, name, script):
+        path = self.bin / name
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+
+    def fleet(self, *args, **env):
+        return subprocess.run(
+            [sys.executable, str(here / "fleet.py"), *map(str, args)],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", **env},
+        )
+
+    def test_failed_checks_leave_nothing_behind(self):
+        self.tool("pi", "echo 'provider model context'; echo 'openai gpt-x 1M'")
+        self.tool("claude", "exit 0")
+        for args, env, message in [
+            (["--fleet", "t", "pi-start", "openai/gpt-x", "."], {}, "Rex tab"),
+            (["pi-start", "openai/gpt-x", "."], {"REX_BLOCK": "b"}, "Name the fleet"),
+            (
+                ["--fleet", "t", "pi-start", "gpt-x", "."],
+                {"REX_BLOCK": "b"},
+                "provider/model",
+            ),
+            (
+                ["--fleet", "t", "pi-start", "openai/typo", "."],
+                {"REX_BLOCK": "b"},
+                "--list-models",
+            ),
+            (
+                ["--fleet", "t", "pi-start", "openai/gpt-x", "/nope"],
+                {"REX_BLOCK": "b"},
+                "No such directory",
+            ),
+            (
+                ["--fleet", "t", "claude-start", "a/opus", "."],
+                {"REX_BLOCK": "b"},
+                "without a provider",
+            ),
+            (["register", "coordinator"], {}, "pi-start or claude-start"),
+            (["register", "bob"], {"OPENCODE_SESSION_ID": "ses_a"}, "only coordinator"),
+            (["read"], {}, "inside a fleet session"),
+            (["status"], {}, "no fleet called default"),
+        ]:
+            with self.subTest(args=args):
+                result = self.fleet(*args, **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("usage:", result.stderr)
+                self.assertFalse(self.state.exists())
+
+    def test_a_start_that_never_opened_a_tab_can_be_repeated(self):
+        self.tool("pi", "echo 'provider model context'; echo 'openai gpt-x 1M'")
+        self.tool("rex", "echo 'no server' >&2; exit 1")
+        start = ["--fleet", "t", "pi-start", "openai/gpt-x", "."]
+        for _ in range(2):
+            result = self.fleet(*start, REX_BLOCK="b")
+            self.assertIn("run the same command again", result.stderr)
+            self.assertIn("rex window new failed", result.stderr)
+        self.assertIn("never opened", self.fleet("--fleet", "t", "status").stdout)
+        # Once a tab has opened, the manager has history. Never replace it.
+        db = sqlite3.connect(self.state / "fleets/t/fleet.sqlite3")
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("SELECT count(*) FROM workers").fetchone(), (1,))
+        with db:
+            db.execute("UPDATE workers SET block='block:1'")
+        self.assertIn("pi-resume", self.fleet(*start, REX_BLOCK="b").stderr)
+
+    def test_a_mistyped_worker_model_does_not_use_up_the_ticket(self):
+        self.tool(
+            "opencode", '[ "$1" = models ] && echo openai/gpt-x || echo \'{"data":{}}\''
+        )
+        env = {"OPENCODE_SESSION_ID": "ses_a", "REX_BLOCK": "b"}
+        self.fleet("register", "coordinator", **env)
+        result = self.fleet("spawn", "APP-1", "openai/typo", ".", **env)
+        self.assertIn("opencode models", result.stderr)
+        self.assertNotIn("app-1", self.fleet("status").stdout.lower())
+
+    def test_doctor_needs_one_harness_and_changes_nothing(self):
+        self.tool("rex", "echo 'rex 1.0.1'")
+        result = self.fleet("doctor", REX_BLOCK="b")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No harness is ready", result.stdout)
+        self.tool("pi", "echo 'provider model'; echo 'openai gpt-x'")
+        result = self.fleet("doctor", REX_BLOCK="b")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Claude Code isn't installed (optional)", result.stdout)
+        self.assertEqual(self.fleet("doctor").returncode, 1)
+        self.assertFalse((self.home / ".local").exists())
+
+    @unittest.skipUnless(
+        shutil.which("node") and shutil.which("git"), "needs node, git"
+    )
+    def test_example_project(self):
+        root = self.home / "copy"
+        env = dict(os.environ, HOME=str(self.home))
+
+        def run(*args, cwd=here, ok=True):
+            result = subprocess.run(
+                args, cwd=cwd, env=env, capture_output=True, text=True, check=False
+            )
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result
+
+        setup = [sys.executable, "examples/reading-list/setup.py", str(root)]
+        self.assertIn("--fleet example ", run(*setup).stdout)
+        self.assertIn("--reset", run(*setup, ok=False).stderr)
+        app = root / "app"
+        self.assertEqual(
+            run("node", "checks/check.js", cwd=app, ok=False).returncode, 1
+        )
+        for name, (feature, code) in solutions.items():
+            (root / name / f"features/{feature}.js").write_text(code + "\n")
+            run("node", "checks/check.js", name, cwd=root / name)
+            run("git", "commit", "-qam", name, cwd=root / name)
+        run("git", "switch", "-qc", "combined", cwd=app)
+        run("git", "merge", "-q", "--no-edit", *solutions, cwd=app)
+        self.assertEqual(
+            run("node", "checks/check.js", cwd=app).stdout.count("pass"), 4
+        )
+        run(*setup, "--reset")
+        self.assertEqual(run("git", "branch", "--list", "combined", cwd=app).stdout, "")
+        other = self.home / "mine"
+        other.mkdir()
+        self.assertNotEqual(
+            run(*setup[:-1], str(other), "--reset", ok=False).returncode, 0
+        )
+        self.assertTrue(other.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
