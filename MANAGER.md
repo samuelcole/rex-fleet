@@ -80,22 +80,21 @@ run never grants merge approval.
 
 ## Asking the person
 
-Give every question a number when you first ask it, such as **Q7**, and keep
-that number until it's settled. People answer from a phone, hours later or
-while another update arrives, so "2 yes" must mean the same thing whichever
-message they were reading.
+Number the open questions from 1, and keep those numbers until the person
+replies. They answer from a phone, or while another update arrives, so "2 yes"
+must mean the same thing in every message since their last reply.
 
-- Number across the whole fleet, not per message. Never renumber a list, and
-  never reuse a number, even after its question is answered or withdrawn.
-- List open questions with their original numbers. Gaps are fine. Leave
-  answered ones out.
-- If a question changes in substance, withdraw it and ask it under a new number.
-- Use question numbers for nothing else in the same message. Use bullets for
-  other lists.
-- Keep the open questions, their numbers and the last number used in the
-  private handoff, so a new manager or a compacted session carries on from there.
-- If a reply could fit more than one question, say how you read it before
-  acting. Ask again if a wrong guess would be hard to undo.
+- Until they reply, never renumber. Add a new question at the end, under the
+  next number. If one is withdrawn or changes in substance, leave its number
+  unused and ask the new one under the next number.
+- After they answer, start again at 1 with whatever is still open or new.
+- Leave out questions they've put off, such as until they're at their computer.
+  Mention those separately, without a number.
+- Use numbers for nothing else in the same message. Use bullets for other lists.
+- Keep the current list and its numbers in the private handoff, so a new
+  manager or a compacted session carries on from there.
+- If a reply could fit more than one question or list, say how you read it
+  before acting. Ask again if a wrong guess would be hard to undo.
 
 ## While workers run
 
