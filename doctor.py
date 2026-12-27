@@ -105,7 +105,15 @@ def check_harnesses():
         if not shutil.which(tool):
             say("-", f"{name} isn't installed (optional)")
             continue
-        version = (run(tool, "--version") or "unknown version").splitlines()[0]
+        version = run(tool, "--version")
+        if version is None:
+            say(
+                "warn",
+                f"{name} doesn't run",
+                f"Try {tool} --version, then repair or reinstall it.",
+            )
+            continue
+        version = (version or "unknown version").splitlines()[0]
         problem = check() if check else None
         if problem:
             say("warn", f"{name} {problem[0]}", problem[1])

@@ -24,7 +24,11 @@ const checks = {
     ]);
     assert.deepEqual(sortBooks(books, "year").map(book => book.year), [1815, 1817, 1818, 1871, 1895, 1897, 1898, 1908]);
     const byAuthor = sortBooks(books, "author");
-    assert.equal(byAuthor.length, books.length);
+    assert.deepEqual(byAuthor.map(book => book.author), [
+      "Bram Stoker", "E. M. Forster", "George Eliot", "H. G. Wells", "H. G. Wells",
+      "Jane Austen", "Jane Austen", "Mary Shelley",
+    ]);
+    assert.deepEqual(titles(byAuthor.filter(book => book.author === "H. G. Wells")), ["The Time Machine", "The War of the Worlds"]);
     assert.deepEqual(titles(byAuthor.filter(book => book.author === "Jane Austen")), ["Emma", "Persuasion"]);
     assert.ok(["listed", "title"].includes(defaultSort), "Set defaultSort to the person's choice");
   },
