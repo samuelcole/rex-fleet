@@ -5,7 +5,8 @@ For people, and for agents setting Fleet up on someone's behalf.
 **Agents:** work through the steps in order. Explain what's missing and ask before
 installing anything, signing in or changing global configuration. Never answer a trust
 or permission prompt for the person. Starting a coordinator assigns no work, so stop
-once it's running.
+once it's running. If the person also asked for work to begin, pass their instructions
+with [`--prompt-file`](commands.md#starting-with-a-prompt).
 
 ## 1. Get a checkout
 

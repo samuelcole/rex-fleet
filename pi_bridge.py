@@ -28,7 +28,7 @@ def request(state, sid, action, **params):
     return reply["result"]
 
 
-def launch(state, info, fleet, label, parent, cmd):
+def launch(state, info, fleet, label, parent, cmd, prompt=None):
     sid = info["sid"]
     address = endpoint(state, sid)
     try:
@@ -81,6 +81,7 @@ def launch(state, info, fleet, label, parent, cmd):
                 info["model"],
                 "--name",
                 label,
+                *([prompt] if prompt else []),
             )["block_ids"][0]
             try:
                 conn, _ = listener.accept()

@@ -121,6 +121,28 @@ class FirstRunTests(unittest.TestCase):
             db.execute("UPDATE workers SET block='block:1'")
         self.assertIn("pi-resume", self.fleet(*start, REX_BLOCK="b").stderr)
 
+    def test_first_prompt_reaches_the_manager_with_a_label(self):
+        self.tool("pi", "echo 'provider model context'; echo 'openai gpt-x 1M'")
+        self.tool("claude", "echo '[]'")
+        self.tool("rex", f"printf '%s\\n' \"$@\" > {self.home}/args; exit 1")
+        brief = self.home / "brief.md"
+        for action, ref in [("pi-start", "openai/gpt-x"), ("claude-start", "opus")]:
+            with self.subTest(action=action):
+                start = ["--fleet", action, action, ref, "."]
+                brief.write_text(" ")
+                for path in (brief, self.home / "missing"):
+                    result = self.fleet(*start, "--prompt-file", path, REX_BLOCK="b")
+                    self.assertIn("prompt file", result.stderr)
+                    self.assertFalse((self.state / "fleets" / action).exists())
+                brief.write_text("--Start APP-1\n")
+                self.fleet(*start, "--prompt-file", brief, REX_BLOCK="b")
+                sent = (self.home / "args").read_text()
+                self.assertTrue(sent.endswith("\n\n--Start APP-1\n"), sent)
+                self.assertIn("a person or another agent", sent)
+                self.assertIn("approve no merge", sent)
+                self.fleet(*start, REX_BLOCK="b")
+                self.assertNotIn("APP-1", (self.home / "args").read_text())
+
     def test_a_mistyped_worker_model_does_not_use_up_the_ticket(self):
         self.tool(
             "opencode", '[ "$1" = models ] && echo openai/gpt-x || echo \'{"data":{}}\''
