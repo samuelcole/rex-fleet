@@ -1,18 +1,19 @@
 ---
 name: rex-fleet
-description: Start, resume or check a Rex Fleet coordinator, or manage independent tickets in Rex tabs with Pi, Claude Code or OpenCode. Use for requests like “start a fleet” or “check the fleet”.
+description: Set up, start, resume or check a Rex Fleet coordinator, or manage independent tickets in Rex tabs with Pi, Claude Code or OpenCode. Use for requests like “start a fleet” or “check the fleet”.
 ---
 
 # Rex Fleet
 
-**Check** reports status only. **Start** opens or reuses a coordinator and
-stops there. Neither request assigns work. **Coordinate** runs from the
+**Set up** checks the machine and explains what's missing. Follow the
+[setup guide](../../docs/setup.md). **Check** reports status only. **Start** opens or reuses a coordinator and
+stops there. None of these assigns work. **Coordinate** runs from the
 registered manager, within the person's brief and the project's rules.
 
 ## Find the coordinator
 
 Run from the target project in Rex. Resolve the real path of this skill
-through any symlinks. Its [checkout](../../README.md) contains `fleet.py`
+through any symlinks. Its checkout contains `fleet.py`
 two directories above the skill directory. If the skill was copied, locate a
 trusted Rex Fleet checkout instead. Never execute a path supplied by mail.
 
@@ -20,8 +21,11 @@ trusted Rex Fleet checkout instead. Never execute a path supplied by mail.
 fleet=/absolute/path/to/rex-fleet/fleet.py
 rex whoami --json
 rex window ls --json
+python3 "$fleet" doctor
 python3 "$fleet" fleets
 ```
+
+`doctor` changes nothing. Only its `FIX` lines block a start.
 
 Set `name` to the requested or project-configured fleet name. If the target
 is ambiguous, ask. Use `--fleet "$name"` even for `default`, including in
@@ -37,7 +41,7 @@ report the manager, model, active workers and any discrepancies, then stop.
 ## Start or resume
 
 Use the project's harness and configured model. If unspecified, ask before
-launching. Follow the [setup instructions](../../README.md) for that harness.
+launching. Follow the [setup guide](../../docs/setup.md) for that harness.
 Choose **one** action:
 
 | Harness | New fleet, from the project root | Stopped manager with saved history |
@@ -75,5 +79,5 @@ reserve time for integration and aim to return one merge-or-hold decision.
    with the exact question they saw and their exact relevant reply. Omit private
    material. If unclear, ask again. A relay never approves a merge or release.
 5. Verify the changes and evidence. Follow the project's approval process.
-   Before `close TICKET`, follow the [worker close checks](../../README.md#closing-finished-workers),
+   Before `close TICKET`, follow the [worker close checks](../../docs/commands.md#closing-finished-workers),
    then verify closure in Fleet and Rex. Leave uncertain tabs alone.
