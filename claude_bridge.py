@@ -28,7 +28,8 @@ def wake(state, sid, number, due=None):
     folder, address = paths(state, sid)
     if due:
         # A held message's marker says when it may wake the session by itself.
-        draft = folder / f"draft-{number}"
+        # Two retries can run at once, so each writes its own draft.
+        draft = folder / f"draft-{uuid.uuid4().hex}"
         draft.write_text(str(due))
         draft.replace(folder / f"later-{number}")
     else:

@@ -111,6 +111,25 @@ class NamedTests(unittest.TestCase):
             claude_bridge.forget(state, sid, 5)
             self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
 
+    def test_claude_held_marker_survives_a_concurrent_retry(self):
+        sid = "claude_" + str(uuid.uuid4())
+        replace = Path.replace
+        retried = []
+
+        def retry_first(draft, target):
+            # A second notify for the same mail runs between write and rename.
+            if not retried:
+                retried.append(True)
+                claude_bridge.wake(state, sid, 1, 20.0)
+            return replace(draft, target)
+
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "fleets" / "trial"
+            with patch.object(Path, "replace", retry_first):
+                claude_bridge.wake(state, sid, 1, 10.0)
+            folder, _ = claude_bridge.paths(state, sid)
+            self.assertEqual([p.name for p in folder.iterdir()], ["later-1"])
+
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/claude")
     @patch("fleet.cmd")
