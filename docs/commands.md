@@ -25,11 +25,13 @@ shows the ID.
 | `spawn TICKET MODEL DIRECTORY` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
-| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. |
+| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
+| `send --later NAME 'message'` | Send mail that needs no reply, without [starting a turn](how-it-works.md#held-mail) for it. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
 | `read 7` | Read incoming mail 7 again. |
 | `notify 7` | Send the notice for your unread outgoing mail 7 again. |
+| `held` | Print the notices for your held mail. Pi's extension runs this when it opens. |
 | `switch TICKET MODEL` | Change an idle Pi or OpenCode worker's model for its next turn. |
 | `close TICKET` | Close an idle worker's tab and keep its history. |
 | `attach TICKET` | Reopen a closed worker with its history. |
@@ -56,7 +58,9 @@ worktrees, claims and builds between them yourself.
 ## Delegating a ticket
 
 Give each coding worker an existing Git worktree of its own. After `spawn`, use
-`assign` for the brief and `send` for everything else:
+`assign` for the brief and `send` for everything else. Every mail starts a model turn,
+so use `send --later` for progress and results that need no reply, and plain `send` for
+blockers and questions:
 
 ```sh
 fleet.py --fleet my-project assign APP-12 'Claim APP-12, reproduce the bug and prepare a fix for review.'

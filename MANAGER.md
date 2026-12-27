@@ -100,6 +100,10 @@ must mean the same thing in every message since their last reply.
 
 ## While workers run
 
+- Each mail starts a model turn for whoever gets it, and in a long session that
+  is costly. Use `send --later` for progress and results that need no reply, and
+  plain `send` for blockers and questions. Put the same in worker briefs, and ask
+  workers to chain checks in one script rather than waking on each.
 - Check each new tab for startup errors, trust prompts and questions.
   Inspect again if progress stalls. A watcher built for one harness may
   miss another's errors, usage limits or dialogs. An idle prompt can show

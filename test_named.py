@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -63,6 +64,53 @@ class NamedTests(unittest.TestCase):
                 )
             self.assertIn("agent mail: 1, 2, 3.", reminder.getvalue())
 
+    def test_claude_hook_holds_later_mail(self):
+        sid = "claude_" + str(uuid.uuid4())
+
+        def run(state, event="Stop"):
+            out, err = io.StringIO(), io.StringIO()
+            code = None
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    claude_bridge.hook(
+                        state, sid, {"session_id": sid[7:], "hook_event_name": event}
+                    )
+                except SystemExit as exit:
+                    code = exit.code
+            return code, out.getvalue() + err.getvalue()
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(claude_bridge, "quiet", 0.01),
+        ):
+            state = Path(temp) / "fleets" / "trial"
+            folder, address = claude_bridge.paths(state, sid)
+            # Not due: the listener keeps waiting.
+            claude_bridge.wake(state, sid, 1, time.time() + 60)
+            stop = threading.Timer(0.3, claude_bridge.signal_hook, (address, b"quit"))
+            stop.start()
+            self.assertEqual(run(state), (None, ""))
+            # The next turn gets it, once.
+            code, text = run(state, "UserPromptSubmit")
+            self.assertIsNone(code)
+            self.assertIn("held agent mail: 1.", text)
+            self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
+            # Other mail takes it along.
+            claude_bridge.wake(state, sid, 2, time.time() + 60)
+            claude_bridge.wake(state, sid, 3)
+            code, text = run(state)
+            self.assertEqual(code, 2)
+            self.assertIn("agent mail: 2, 3.", text)
+            # The time limit wakes it, also after a restart.
+            claude_bridge.wake(state, sid, 4, time.time() + 0.2)
+            code, text = run(state, "SessionStart")
+            self.assertEqual(code, 2)
+            self.assertIn("agent mail: 4.", text)
+            # Read mail is forgotten.
+            claude_bridge.wake(state, sid, 5, time.time() + 60)
+            claude_bridge.forget(state, sid, 5)
+            self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
+
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/claude")
     @patch("fleet.cmd")
@@ -78,6 +126,9 @@ class NamedTests(unittest.TestCase):
             {"block_ids": ["b3"]},
         ]
         fleet.claude_start("opus", ".")
+        args = cmd.call_args.args
+        settings = json.loads(args[args.index("--settings") + 1])
+        self.assertIn("UserPromptSubmit", settings["hooks"])
         manager = cmd.call_args.args
         self.assertIn("--session-id", manager)
         fleet.me = fleet.worker("coordinator")["sid"]
@@ -86,7 +137,7 @@ class NamedTests(unittest.TestCase):
         self.assertIn("release-6:app-2", worker)
         with patch("claude_bridge.wake") as wake:
             fleet.send("app-2", "private")
-            wake.assert_called_once_with(fleet.state, fleet.worker("app-2")["sid"], 1)
+            wake.assert_called_once_with(fleet.state, fleet.worker("app-2")["sid"], 1, None)
         history.return_value = False
         fleet.attach("app-2")
         self.assertIn("--session-id", cmd.call_args.args)
@@ -216,6 +267,53 @@ class NamedTests(unittest.TestCase):
         fleet.manage("close", "app-1")
         self.assertIsNotNone(process.returncode)
         self.assertIsNone(fleet.worker("app-1")["block"])
+
+    def test_claude_hook_holds_later_mail(self):
+        sid = "claude_" + str(uuid.uuid4())
+
+        def run(state, event="Stop"):
+            out, err = io.StringIO(), io.StringIO()
+            code = None
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    claude_bridge.hook(
+                        state, sid, {"session_id": sid[7:], "hook_event_name": event}
+                    )
+                except SystemExit as exit:
+                    code = exit.code
+            return code, out.getvalue() + err.getvalue()
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(claude_bridge, "quiet", 0.01),
+        ):
+            state = Path(temp) / "fleets" / "trial"
+            folder, address = claude_bridge.paths(state, sid)
+            # Not due: the listener keeps waiting.
+            claude_bridge.wake(state, sid, 1, time.time() + 60)
+            stop = threading.Timer(0.3, claude_bridge.signal_hook, (address, b"quit"))
+            stop.start()
+            self.assertEqual(run(state), (None, ""))
+            # The next turn gets it, once.
+            code, text = run(state, "UserPromptSubmit")
+            self.assertIsNone(code)
+            self.assertIn("held agent mail: 1.", text)
+            self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
+            # Other mail takes it along.
+            claude_bridge.wake(state, sid, 2, time.time() + 60)
+            claude_bridge.wake(state, sid, 3)
+            code, text = run(state)
+            self.assertEqual(code, 2)
+            self.assertIn("agent mail: 2, 3.", text)
+            # The time limit wakes it, also after a restart.
+            claude_bridge.wake(state, sid, 4, time.time() + 0.2)
+            code, text = run(state, "SessionStart")
+            self.assertEqual(code, 2)
+            self.assertIn("agent mail: 4.", text)
+            # Read mail is forgotten.
+            claude_bridge.wake(state, sid, 5, time.time() + 60)
+            claude_bridge.forget(state, sid, 5)
+            self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
 
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/pi")

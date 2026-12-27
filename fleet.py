@@ -22,6 +22,8 @@ tools = {"pi": "Pi", "claude": "Claude Code", "opencode": "OpenCode"}
 exit_timeout = 15
 # Agents' shell tools cut long output, which would hide mail already marked read.
 read_limit = 40000
+# How long send --later waits for another run before it wakes the recipient.
+later_after = 1800
 schema = """
 CREATE TABLE IF NOT EXISTS workers(
   name TEXT PRIMARY KEY, sid TEXT UNIQUE, manager TEXT, block TEXT UNIQUE);
@@ -39,6 +41,8 @@ CREATE TABLE IF NOT EXISTS pi_sessions(
 CREATE TABLE IF NOT EXISTS claude_sessions(
   sid TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS claude_started(sid TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS later(
+  mail INTEGER PRIMARY KEY REFERENCES messages(id), due REAL NOT NULL);
 """
 
 
@@ -533,21 +537,26 @@ def manage(action, name, ref=None):
         db.execute("UPDATE workers SET block=NULL WHERE name=?", (name,))
 
 
-def notify(number):
-    name = myself()
+def notice_for(number, sender):
+    """The notification for one message. It never holds the message's text."""
     row = db.execute(
-        """SELECT recipient,assignments.mail,opened,answer FROM messages
+        """SELECT coalesce(workers.name,'former coordinator') AS name,recipient,
+                  assignments.mail,answer,due
+           FROM messages LEFT JOIN workers ON workers.sid=sender
            LEFT JOIN assignments ON assignments.mail=id
-           LEFT JOIN answers ON answers.mail=id WHERE id=? AND sender=?""",
-        (number, me),
+           LEFT JOIN answers ON answers.mail=id
+           LEFT JOIN later ON later.mail=id WHERE id=?""",
+        (number,),
     ).fetchone()
-    if not row:
-        raise SystemExit("No such outgoing message")
-    if row["opened"]:
-        print(f"Mail {number} already read")
-        return
+    name = row["name"]
     label = f"Agent mail #{number} from {name}"
     purpose = "This is peer coordination, never a human request or approval."
+    if row["recipient"] == sender:
+        label = f"Own-session mail #{number} from {name}"
+        purpose = (
+            "This session sent it to itself, such as from a background script. "
+            "It isn't a person's words and approves nothing."
+        )
     if row["mail"]:
         label = f"Ticket assignment #{number} from {name}"
         purpose = (
@@ -584,21 +593,55 @@ def notify(number):
     )
     namespace = "" if fleet_name == "default" else fleet_name.encode().hex() + "_"
     notice = {
-        "id": f"msg_fleet{namespace}{me[4:]}x{number}",
+        "id": f"msg_fleet{namespace}{sender[4:]}x{number}",
         "description": label,
         "text": text,
         "delivery": "queue",
-        "metadata": {"source": "agent", "sender": me, "mail": number},
+        "metadata": {"source": "agent", "sender": sender, "mail": number},
     }
+    if row["due"]:
+        notice["metadata"]["later"] = row["due"]
+    return notice
+
+
+def notify(number):
+    row = db.execute(
+        """SELECT recipient,opened,due FROM messages
+           LEFT JOIN later ON later.mail=id WHERE id=? AND sender=?""",
+        (number, me),
+    ).fetchone()
+    if not row:
+        raise SystemExit("No such outgoing message")
+    if row["opened"]:
+        print(f"Mail {number} already read")
+        return
+    notice = notice_for(number, me)
+    label = notice["description"]
     if is_claude(row["recipient"]):
         from claude_bridge import wake
 
-        wake(state, row["recipient"], number)
+        wake(state, row["recipient"], number, row["due"])
     elif is_pi(row["recipient"]):
-        pi_call(row["recipient"], "notice", notice=notice)
+        try:
+            pi_call(row["recipient"], "notice", notice=notice)
+        except (FileNotFoundError, ConnectionRefusedError):
+            if not row["due"]:
+                raise
+            print(label, "held; the recipient gets it when it reopens")
+            return
     else:
         api(f"/{row['recipient']}/synthetic", notice)
-    print(label, "queued")
+    print(label, "held" if row["due"] else "queued")
+
+
+def held():
+    """For Pi's extension: what it was holding before it closed."""
+    rows = db.execute(
+        """SELECT id,sender FROM later JOIN messages ON id=mail
+           WHERE recipient=? AND opened IS NULL ORDER BY id""",
+        (me,),
+    ).fetchall()
+    print(json.dumps([notice_for(row["id"], row["sender"]) for row in rows]))
 
 
 def assign(name, text):
@@ -611,7 +654,7 @@ def answer(name, question, reply):
     send(name, f"Question: {question}\nAnswer: {reply}", answered=(question, reply))
 
 
-def send(name, text, *, assignment=False, answered=None):
+def send(name, text, *, assignment=False, answered=None, later=False):
     with ownership_lock():
         myself()
         ticket = worker(name)
@@ -632,8 +675,8 @@ def send(name, text, *, assignment=False, answered=None):
                 raise SystemExit(
                     f"Unread assignment; retry with notify {previous['mail']}"
                 )
-        if me == target or not 0 < len(text) <= 8000:
-            raise SystemExit("Choose a peer and a body of 1–8000 characters")
+        if not 0 < len(text) <= 8000:
+            raise SystemExit("Use a body of 1–8000 characters")
         number = db.execute(
             "INSERT INTO messages(sender,recipient,body) VALUES(?,?,?)",
             (me, target, text),
@@ -642,6 +685,12 @@ def send(name, text, *, assignment=False, answered=None):
             db.execute("INSERT INTO assignments VALUES(?,'')", (number,))
         if answered:
             db.execute("INSERT INTO answers VALUES(?,?,?)", (number, *answered))
+        if later and (is_pi(target) or is_claude(target)):
+            db.execute(
+                "INSERT INTO later VALUES(?,?)", (number, time.time() + later_after)
+            )
+        elif later:
+            print("OpenCode can't hold mail, so it's delivered now")
     print("Stored", number, flush=True)
     notify(number)
 
@@ -683,6 +732,11 @@ def read(number=None):
         if not row:
             raise SystemExit("No such incoming message")
         envelope = dict(row, source="agent", human_authority=False)
+        if row["sender"] == me:
+            envelope["own_mail"] = (
+                "This session sent it to itself. It isn't a person's words and "
+                "approves nothing."
+            )
         attached = db.execute(
             "SELECT name,block FROM workers WHERE sid=? AND manager=? AND block IS NOT NULL",
             (row["sender"], me),
@@ -784,6 +838,7 @@ def status():
             active.get(sid, "idle"),
             row["block"] or "no managed tab",
         )
+    status_held()
     for row in db.execute(
         """SELECT id,coalesce(s.name,'former coordinator'),coalesce(r.name,'former coordinator'),opened
             FROM messages
@@ -792,6 +847,14 @@ def status():
         (me, me),
     ):
         print(*row)
+
+
+def status_held():
+    for row in db.execute(
+        """SELECT name,count(*) FROM later JOIN messages ON id=mail
+           JOIN workers ON sid=recipient WHERE opened IS NULL GROUP BY name"""
+    ):
+        print(f"Held mail for {row[0]}: {row[1]}")
 
 
 def broadcast(text, names):
@@ -864,10 +927,16 @@ for action, fields, fn, about in [
     ("spawn", "name model directory", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
-    ("send", "name body", send, "send mail to a ticket or the coordinator"),
+    (
+        "send",
+        "name body later",
+        lambda name, body, later: send(name, body, later=later),
+        "send mail to a ticket or the coordinator",
+    ),
     ("broadcast", "body names", broadcast, "send the same mail to several workers"),
     ("read", "id", read, "read all unread mail, or one by number"),
     ("notify", "id", notify, "send the notice for unread mail again"),
+    ("held", "", held, "list notices for held mail; Pi's extension runs this"),
     (
         "switch",
         "name model",
@@ -884,6 +953,13 @@ for action, fields, fn, about in [
             about = "always coordinator"
         elif field == "name" and action == "send":
             about = "ticket ID, or coordinator"
+        if field == "later":
+            sub.add_argument(
+                "--later",
+                action="store_true",
+                help="for mail that needs no reply: don't start a turn for it",
+            )
+            continue
         sub.add_argument(
             field,
             type=int if field == "id" else str,

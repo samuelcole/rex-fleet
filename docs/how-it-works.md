@@ -47,6 +47,27 @@ Pi run stops or compacts before the model answers, the notice is sent again, so 
 arrive twice. A queued notice doesn't prove that the agent saw it. `status` shows when mail
 was opened.
 
+A session can send mail to itself, so a background script it started can wake it. The
+notice and `read` say it's the session's own mail, not a person's words or an approval.
+
+### Held mail
+
+Every notice starts a model turn, which is costly in a long session. `send --later`
+stores the mail, readable at once, but holds its notice. The recipient gets it with its
+next run, or after 30 minutes if nothing else wakes it. `status` shows how much held
+mail is unread. Plain `send`, `assign` and `answer` are never held.
+
+- **Pi** adds it to a run that's already going, or to the next one. A reopened session
+  asks for its held mail again.
+- **Claude Code** adds it to the next prompt, including turns Claude Code starts itself
+  (`UserPromptSubmit`), or to the wake-up for other mail. A busy session doesn't get it
+  between steps. It's kept on disk while the session is closed. The time limit relies
+  on the same background hook, with the same 24-hour limit.
+- **OpenCode** can't hold mail, so `--later` delivers it normally and says so.
+
+Sessions opened before this version need reopening. Until then, Pi delivers `--later`
+mail normally, and Claude Code doesn't add it to your prompts.
+
 ## Trust
 
 Every message carries its sender's session and name, and `human_authority: false`. These
