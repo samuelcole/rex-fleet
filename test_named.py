@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -28,6 +29,7 @@ class NamedTests(unittest.TestCase):
             claude_bridge.forget(state, sid, 10)
             reminder = io.StringIO()
             with (
+                patch.object(claude_bridge, "quiet", 0.01),
                 contextlib.redirect_stderr(reminder),
                 self.assertRaises(SystemExit) as result,
             ):
@@ -37,8 +39,30 @@ class NamedTests(unittest.TestCase):
                     {"session_id": sid[7:], "hook_event_name": "SessionStart"},
                 )
             self.assertEqual(result.exception.code, 2)
-            self.assertIn("--fleet trial read NUMBER", reminder.getvalue())
+            self.assertIn("--fleet trial read to read all", reminder.getvalue())
             self.assertIn("agent mail: 11.", reminder.getvalue())
+
+    def test_claude_hook_wakes_once_for_a_burst(self):
+        sid = "claude_" + str(uuid.uuid4())
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "fleets" / "trial"
+            claude_bridge.wake(state, sid, 1)
+            timers = [
+                threading.Timer(0.1 * n, claude_bridge.wake, (state, sid, n + 1))
+                for n in (1, 2)
+            ]
+            reminder = io.StringIO()
+            with (
+                patch.object(claude_bridge, "quiet", 0.5),
+                contextlib.redirect_stderr(reminder),
+                self.assertRaises(SystemExit),
+            ):
+                for timer in timers:
+                    timer.start()
+                claude_bridge.hook(
+                    state, sid, {"session_id": sid[7:], "hook_event_name": "Stop"}
+                )
+            self.assertIn("agent mail: 1, 2, 3.", reminder.getvalue())
 
     @patch.dict(os.environ, REX_BLOCK="block:root")
     @patch("fleet.shutil.which", return_value="/bin/claude")
@@ -146,7 +170,7 @@ class NamedTests(unittest.TestCase):
         fleet.register("app-1", "ses_ticket", fleet.me)
         fleet.send("app-1", "Hello")
         notice = api.call_args.args[1]
-        self.assertIn("--fleet release-6 read 1", notice["text"])
+        self.assertIn("--fleet release-6 read`", notice["text"])
         self.assertIn("--fleet release-6 send PEER", notice["text"])
         with patch.object(fleet, "fleet_name", "release-5"):
             fleet.notify(1)

@@ -13,15 +13,32 @@ export default function fleet(pi) {
   // Added after a step, until the model has answered with them in view.
   const offered = new Map();
   let timer;
+  // Mail often comes in bursts. When Pi is idle, wait for a quiet moment, so a
+  // burst starts one run. Times are in 500 ms ticks.
+  const QUIET = 10, LONGEST = 60;
+  let sinceLast = 0, sinceFirst = 0;
+  // Notices that differ only in their label become one, with every label.
+  function combine(notices) {
+    const kinds = new Map();
+    for (const { text, description } of notices) {
+      const at = description ? text.indexOf(description) : -1;
+      const parts = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + description.length)];
+      const kind = parts.join("\0");
+      if (!kinds.has(kind)) kinds.set(kind, { parts, labels: [] });
+      kinds.get(kind).labels.push(at < 0 ? "" : description);
+    }
+    return [...kinds.values()].map(({ parts, labels }) => parts.join(labels.join("; "))).join("\n\n");
+  }
   function message(notices) {
     return {
-      customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
+      customType: "rex-fleet", content: combine(notices), display: true,
       details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
     };
   }
   function deliver() {
     clearInterval(timer);
     timer = undefined;
+    sinceLast = sinceFirst = 0;
     // The run ended before the model could answer these, so send them again.
     const notices = [...offered.values(), ...held.values()];
     offered.clear();
@@ -73,9 +90,13 @@ export default function fleet(pi) {
           const { mail } = msg.notice.metadata;
           if (!read.has(mail) && !offered.has(mail)) {
             held.set(mail, msg.notice);
-            if (ctx.isIdle()) deliver();
+            sinceLast = 0;
             // Poll: Pi has no single event for the end of both runs and manual compaction.
-            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver(); }, 500);
+            timer ??= setInterval(() => {
+              sinceLast++;
+              sinceFirst++;
+              if (ctx.isIdle() && (sinceLast >= QUIET || sinceFirst >= LONGEST)) deliver();
+            }, 500);
           }
           return true;
         }

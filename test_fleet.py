@@ -79,6 +79,47 @@ class FleetTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fleet.notify(1)
 
+    def test_read_without_a_number_reads_all_unread_mail(self):
+        self.attach_tabs()
+        fleet.send("app-1", "one")
+        fleet.send("app-2", "not yours")
+        fleet.assign("app-1", "start")
+        fleet.answer("app-1", "OK?", "yes")
+        fleet.me = "ses_one"
+        self.out.truncate(0)
+        self.out.seek(0)
+        fleet.read()
+        mail = [json.loads(line) for line in self.out.getvalue().splitlines()]
+        self.assertEqual([m["id"] for m in mail], [1, 3, 4])
+        self.assertEqual(mail[1]["ticket"], "app-1")
+        self.assertEqual(mail[2]["relayed_answer"]["answer"], "yes")
+        fleet.read()
+        self.assertEqual(self.out.getvalue().splitlines()[-1], "No unread mail")
+
+    def test_reading_all_stops_before_the_output_is_cut(self):
+        for _ in range(6):
+            fleet.send("app-1", "x" * 8000)
+        fleet.me = "ses_one"
+        fleet.read()
+        self.assertEqual(
+            self.out.getvalue().splitlines()[-1], "2 more unread; run read again"
+        )
+        fleet.read()
+        self.assertEqual(json.loads(self.out.getvalue().splitlines()[-1])["id"], 6)
+
+    def test_reading_all_goes_on_past_mail_that_is_no_longer_current(self):
+        self.attach_tabs()
+        fleet.assign("app-1", "start")
+        self.api.return_value = {"id": "ses_next"}
+        fleet.handover("ses_next")
+        fleet.me = "ses_two"
+        fleet.send("app-1", "hello")
+        fleet.me = "ses_one"
+        fleet.read()
+        lines = self.out.getvalue().splitlines()
+        self.assertIn("Mail 1 not read: Mail no longer current", lines[-2])
+        self.assertEqual(json.loads(lines[-1])["body"], "hello")
+
     def attach_tabs(self):
         with fleet.db:
             fleet.db.execute("UPDATE workers SET block=name WHERE manager IS NOT NULL")

@@ -106,6 +106,8 @@ message they were reading.
 - Use `rex window inspect WINDOW_ID` and `rex block capture -b BLOCK_ID`
   to check the intended worker. Use Fleet mail for coordination. Never type
   into a worker's terminal or answer a permission dialog on someone's behalf.
+  `read` without a number reads all unread mail. Handle it together and give the
+  person one update, not one per mail.
   Bring the person the decision, its consequences and your recommendation.
   Pass on their reply with `answer`, quoting the question they saw and their
   own words. Quote only the part that answers it, and leave out anything private. If they answered something else, or you changed the question
