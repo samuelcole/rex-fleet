@@ -143,6 +143,19 @@ class FirstRunTests(unittest.TestCase):
         self.assertEqual(self.fleet("doctor").returncode, 1)
         self.assertFalse((self.home / ".local").exists())
 
+    def test_doctor_does_not_count_a_broken_harness(self):
+        self.tool("rex", "echo 'rex 1.0.1'")
+        self.tool("opencode", "exit 1")
+        result = self.fleet("doctor", REX_BLOCK="b")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("warn  OpenCode doesn't run", result.stdout)
+        self.assertIn("opencode --version", result.stdout)
+        self.assertIn("No harness is ready", result.stdout)
+        self.tool("pi", "echo 'provider model'; echo 'openai gpt-x'")
+        result = self.fleet("doctor", REX_BLOCK="b")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("warn  OpenCode doesn't run", result.stdout)
+
     @unittest.skipUnless(
         shutil.which("node") and shutil.which("git"), "needs node, git"
     )
@@ -169,11 +182,28 @@ class FirstRunTests(unittest.TestCase):
             (root / name / f"features/{feature}.js").write_text(code + "\n")
             run("node", "checks/check.js", name, cwd=root / name)
             run("git", "commit", "-qam", name, cwd=root / name)
+        # Each order has to do something. Turn off only sorting by author.
+        sort = root / "app-2/features/sort.js"
+        sort.write_text(
+            solutions["app-2"][1].replace("author: b => b.author", "author: null")
+        )
+        result = run("node", "checks/check.js", "APP-2", cwd=root / "app-2", ok=False)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FAIL  APP-2", result.stdout)
+        run("git", "restore", ".", cwd=root / "app-2")
         run("git", "switch", "-qc", "combined", cwd=app)
         run("git", "merge", "-q", "--no-edit", *solutions, cwd=app)
         self.assertEqual(
             run("node", "checks/check.js", cwd=app).stdout.count("pass"), 4
         )
+        combined = app / "features/sort.js"
+        combined.write_text(
+            combined.read_text().replace("author: b => b.author", "author: null")
+        )
+        result = run("node", "checks/check.js", cwd=app, ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.count("FAIL"), 1, result.stdout)
+        self.assertIn("FAIL  APP-2", result.stdout)
         run(*setup, "--reset")
         self.assertEqual(run("git", "branch", "--list", "combined", cwd=app).stdout, "")
         other = self.home / "mine"

@@ -11,6 +11,8 @@ globalThis.defaultSort = /* "listed" or "title" */;
 
 - `order` is `"listed"`, `"title"`, `"author"` or `"year"`.
 - `"listed"` keeps the order the books came in. `"year"` puts the oldest first.
+- `"author"` goes from A to Z by the name as it's shown, so "Bram Stoker" comes
+  before "Jane Austen".
 - When sorting by title, skip a leading "The" or "A": "The Time Machine" goes under T for Time.
 - Books that tie keep the order they came in.
 - Don't change the array you were given.
