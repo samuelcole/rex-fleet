@@ -969,6 +969,33 @@ for action, fields, fn, about in [
     sub.set_defaults(fn=fn, fields=fields.split())
 
 
+# Like doctor, review needs no fleet. It adds its options here.
+sub = commands.add_parser(
+    "review",
+    help="ask another vendor's model to look for defects",
+    description="Ask another vendor's model to look for defects in BASE..HEAD. "
+    "Reports go to a folder. It approves and blocks nothing.",
+)
+sub.add_argument("base", help="the commit the change starts from, such as origin/main")
+sub.add_argument("head", help="the change's last commit")
+sub.add_argument(
+    "--reviewer",
+    action="append",
+    metavar="VENDOR=MODEL",
+    help="such as openai=provider/model; repeat for more (or $REX_FLEET_REVIEWERS)",
+)
+sub.add_argument(
+    "--same-vendor",
+    action="store_true",
+    help="accept a reviewer from the author's vendor if there is no other",
+)
+sub.add_argument("--timeout", type=int, default=1200, help="seconds per review")
+sub.add_argument("--repo", default=".", help="the Git checkout (default: here)")
+sub.add_argument(
+    "--out", default="~/.local/share/rex-fleet/reviews", help="where reports go"
+)
+
+
 def fail(text):
     """Like parser.error, without printing the usage of every command."""
     parser.exit(2, f"fleet.py: {text}\n")
@@ -980,6 +1007,11 @@ if __name__ == "__main__":
         from doctor import main
 
         raise SystemExit(main(fleet_names()))
+    if args.action == "review":
+        from review import main
+
+        os.umask(0o077)
+        raise SystemExit(main(args))
     if args.action == "fleets":
         fleets()
         raise SystemExit
