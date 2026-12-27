@@ -98,7 +98,8 @@ python3 examples/reading-list/setup.py
 
 This makes a throwaway copy in `~/rex-fleet-example`. It then prints the command
 that starts your coordinator, and the prompt to give it. Small, inexpensive models
-should be enough.
+are enough: in our [first run](examples/reading-list#a-real-run), it took under three
+minutes.
 
 For your own project, start a coordinator there and tell it what you want done:
 

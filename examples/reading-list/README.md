@@ -6,7 +6,7 @@ same time, and a coordinator puts them together.
 ![The page before the tickets, with its controls turned off, and after, sorted by title](before-after.png)
 
 *Before and after. The second picture uses the reference solution in
-`test_first_run.py`, so yours may differ.*
+`test_first_run.py`. A real fleet's page looked the same.*
 
 | Ticket | Feature | What it shows |
 | --- | --- | --- |
@@ -39,6 +39,22 @@ There are no packages to install.
 With Claude Code, the copy includes a `.claude/settings.json` that allows Fleet, the
 checks and a few Git commands without asking. You may still have to trust each folder, and
 allow the coordinator's `git switch` and `git merge`.
+
+## A real run
+
+On December 27, 2026, with Pi 1.12.0 on macOS, Claude Sonnet 5.6 as the coordinator and
+three Claude Haiku 5.5 workers:
+
+- It took 2 minutes 22 seconds from sending the prompt to a combined branch that passed
+  every check. That includes answering the question about sorting within seconds.
+- The three workers ran at the same time. The person sent two messages: the prompt and the
+  answer.
+- The coordinator stopped and asked before merging into `main`.
+- Pi put the usage at about $0.18 in API prices, nearly all of it the coordinator's. The run
+  used a subscription.
+
+This was one run, by someone who already had Rex and Pi set up. The person was played by
+the agent that built the example.
 
 ## Check it yourself
 
