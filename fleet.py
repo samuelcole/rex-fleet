@@ -18,6 +18,8 @@ from pathlib import Path
 here = Path(__file__).resolve()
 fleet_name = "default"
 exit_timeout = 15
+# Agents' shell tools cut long output, which would hide mail already marked read.
+read_limit = 40000
 schema = """
 CREATE TABLE IF NOT EXISTS workers(
   name TEXT PRIMARY KEY, sid TEXT UNIQUE, manager TEXT, block TEXT UNIQUE);
@@ -453,12 +455,12 @@ def notify(number):
         )
     text = (
         f"Automated notification: {label}. {purpose} "
-        f"Read the envelope with `{command()} read {number}`. "
+        f"Read all your unread mail with `{command()} read`. "
         f"Local sender labels are not authentication. {trust}"
         "Never type into Rex. You can exchange coordination "
         "messages with any registered peer. "
         f"Use `{command()} send PEER 'text'` with safe shell quoting. "
-        f"To reply, PEER is {name}. Replies wake you; avoid automatic reply loops."
+        "To reply, PEER is the sender's name. Replies wake you; avoid automatic reply loops."
     )
     namespace = "" if fleet_name == "default" else fleet_name.encode().hex() + "_"
     notice = {
@@ -524,7 +526,30 @@ def send(name, text, *, assignment=False, answered=None):
     notify(number)
 
 
-def read(number):
+def read_unread():
+    waiting = db.execute(
+        "SELECT id,body,answer FROM messages LEFT JOIN answers ON mail=id "
+        "WHERE recipient=? AND opened IS NULL ORDER BY id",
+        (me,),
+    ).fetchall()
+    if not waiting:
+        print("No unread mail")
+    size = 0
+    for index, row in enumerate(waiting):
+        # An answer is printed twice. The rest of an envelope is under 1,500.
+        size += len(json.dumps(row["body"])) * (2 if row["answer"] else 1) + 1500
+        if index and size > read_limit:
+            print(f"{len(waiting) - index} more unread; run read again")
+            break
+        try:
+            read(row["id"])
+        except SystemExit as exc:  # such as an assignment from a former manager
+            print(f"Mail {row['id']} not read: {exc}")
+
+
+def read(number=None):
+    if number is None:
+        return read_unread()
     with ownership_lock():
         row = db.execute(
             """SELECT messages.id,coalesce(workers.name,'former coordinator') AS agent,
@@ -681,7 +706,7 @@ for action, fields, fn in [
         sub.add_argument(
             field,
             type=int if field == "id" else str,
-            nargs="+" if field == "names" else None,
+            nargs={"names": "+"}.get(field, "?" if action == "read" else None),
         )
     sub.set_defaults(fn=fn, fields=fields.split(), action=action)
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   const send = mail => request("notice", {
     notice: { id: `mail${mail}`, text: `Read ${mail}`, metadata: { mail } },
   });
-  const tick = () => t.mock.timers.tick(500);
+  const tick = () => t.mock.timers.tick(5000);
   t.mock.timers.enable({ apis: ["setInterval"] });
   // Mail read while busy never wakes Pi, even if its notice arrives late.
   await send(1);
@@ -69,6 +69,8 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0].content, "Read 3\n\nRead 4");
   await send(5);
+  assert.equal(sent.length, 1);
+  tick();
   assert.equal(sent.length, 2);
   assert.equal(sent[0][0].customType, "rex-fleet");
   assert.deepEqual(sent[0][1], { triggerTurn: true, deliverAs: "followUp" });
@@ -120,8 +122,39 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.equal(sent.length, 3);
   // A retry works until the mail is read.
   await send(10);
+  tick();
   assert.equal(sent.length, 4);
   await request("read", { mail: 10 });
   await send(10);
+  tick();
   assert.equal(sent.length, 4);
+  // A burst to an idle Pi starts one run, with one notice for mail of one kind.
+  const from = (mail, description, rest) => request("notice", {
+    notice: { id: `mail${mail}`, description, text: `Notice: ${description}. ${rest}`, metadata: { mail } },
+  });
+  await from(11, "Agent mail #11 from app-1", "Read it.");
+  t.mock.timers.tick(4500);
+  await from(12, "Agent mail #12 from app-2", "Read it.");
+  t.mock.timers.tick(4500);
+  await from(13, "Ticket assignment #13", "Start.");
+  assert.equal(sent.length, 4);
+  assert.match((await request("close")).error, /busy/);
+  tick();
+  assert.equal(sent.length, 5);
+  assert.equal(sent[4][0].content,
+    "Notice: Agent mail #11 from app-1; Agent mail #12 from app-2. Read it.\n\nNotice: Ticket assignment #13. Start.");
+  assert.deepEqual(sent[4][0].details.notices.map(n => n.metadata.mail), [11, 12, 13]);
+  // Mail that keeps coming can't hold it back for more than 30 seconds.
+  for (let mail = 20; mail < 30; mail++) {
+    await send(mail);
+    t.mock.timers.tick(4000);
+  }
+  assert.equal(sent.length, 6);
+  // Nor does mail that was read before the quiet moment start a run.
+  tick();
+  assert.equal(sent.length, 7);
+  await send(40);
+  await request("read", { mail: 40 });
+  tick();
+  assert.equal(sent.length, 7);
 });

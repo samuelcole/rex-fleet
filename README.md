@@ -150,7 +150,8 @@ session. Use only on a trusted account.
 | `send NAME 'message'` | Queue mail to a ticket or to `coordinator`. |
 | `broadcast 'message' APP-12 APP-13` | Send to named attached workers, in order. Delivery may be partial. |
 | `status` | Show session IDs, models, execution state, recorded tabs and recent receipts. |
-| `read 7` | Read incoming mail 7 and record when it was opened. |
+| `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
+| `read 7` | Read incoming mail 7, unread or not. |
 | `notify 7` | Retry notification for unread outgoing mail 7 using the original notification ID. |
 | `switch APP-12 provider/model` | Change an idle worker's model for its next turn. Optional `#variant` suffix. |
 | `close APP-12` | Close an idle managed worker, preserving session history. |
@@ -246,7 +247,9 @@ OpenCode presents the notification to the model in the user role. The
 notification identifies itself as automated and directs the recipient to
 read the body separately. Pi and Claude Code skip undelivered notifications
 for mail already read. A busy Pi session gets its unread mail between steps,
-combined into one message, without waiting for the whole run to finish. If the
+combined into one message, without waiting for the whole run to finish. Mail to
+an idle Pi or Claude Code session waits for five seconds without new mail, or 30 seconds
+at most, so a burst wakes it once. If the
 run stops or compacts first, the notice is sent again, so one can arrive twice.
 OpenCode can't withdraw a queued notification. The envelope includes the sender session, agent
 name and `human_authority: false`. The body never becomes a typed user prompt.

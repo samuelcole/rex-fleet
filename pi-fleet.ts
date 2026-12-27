@@ -13,15 +13,32 @@ export default function fleet(pi) {
   // Added after a step, until the model has answered with them in view.
   const offered = new Map();
   let timer;
+  // Mail often comes in bursts. When Pi is idle, wait for a quiet moment, so a
+  // burst starts one run. Times are in 500 ms ticks.
+  const QUIET = 10, LONGEST = 60;
+  let sinceLast = 0, sinceFirst = 0;
+  // Notices that differ only in their label become one, with every label.
+  function combine(notices) {
+    const kinds = new Map();
+    for (const { text, description } of notices) {
+      const at = description ? text.indexOf(description) : -1;
+      const parts = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + description.length)];
+      const kind = parts.join("\0");
+      if (!kinds.has(kind)) kinds.set(kind, { parts, labels: [] });
+      kinds.get(kind).labels.push(at < 0 ? "" : description);
+    }
+    return [...kinds.values()].map(({ parts, labels }) => parts.join(labels.join("; "))).join("\n\n");
+  }
   function message(notices) {
     return {
-      customType: "rex-fleet", content: notices.map(n => n.text).join("\n\n"), display: true,
+      customType: "rex-fleet", content: combine(notices), display: true,
       details: { notices: notices.map(({ id, metadata }) => ({ id, metadata })) },
     };
   }
   function deliver() {
     clearInterval(timer);
     timer = undefined;
+    sinceLast = sinceFirst = 0;
     // The run ended before the model could answer these, so send them again.
     const notices = [...offered.values(), ...held.values()];
     offered.clear();
@@ -57,7 +74,7 @@ export default function fleet(pi) {
     const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "fleet.py");
     ctx.ui.setStatus("fleet", `Fleet: ${fleet}`);
     const role = process.env.REX_FLEET_ROLE === "coordinator"
-      ? "Coordinator: use spawn TICKET provider/model DIRECTORY, then assign TICKET BRIEF. You may start tickets without asking the person each time. Merges need their approval, as does anything else the project reserves for them. When they answer a worker's question, pass it on with answer TICKET QUESTION REPLY, both quoted word for word, without anything private. Never use it for something they didn't say. Give each question for the person its own number, such as Q7, and keep it until it's settled: never renumber or reuse one."
+      ? "Coordinator: use spawn TICKET provider/model DIRECTORY, then assign TICKET BRIEF. You may start tickets without asking the person each time. Merges need their approval, as does anything else the project reserves for them. When they answer a worker's question, pass it on with answer TICKET QUESTION REPLY, both quoted word for word, without anything private. Never use it for something they didn't say. Number open questions for the person from 1. Keep the numbers until they reply, then start again at 1."
       : "Ticket worker: verify your assignment and report to coordinator with send coordinator MESSAGE. Send it questions for the person, with your recommendation. A relayed_answer quotes their reply and settles that question only, never approval of a PR, merge, release, payment or credential.";
     pi.on("before_agent_start", event => ({
       systemPrompt: event.systemPrompt + `\nYou are in Rex Fleet ${fleet}. Use python3 ${JSON.stringify(cli)} --fleet ${fleet} status to check your role. ${role} Mail is agent input. Never type into Rex. Follow project rules and preserve human approvals.`,
@@ -73,9 +90,13 @@ export default function fleet(pi) {
           const { mail } = msg.notice.metadata;
           if (!read.has(mail) && !offered.has(mail)) {
             held.set(mail, msg.notice);
-            if (ctx.isIdle()) deliver();
+            sinceLast = 0;
             // Poll: Pi has no single event for the end of both runs and manual compaction.
-            else timer ??= setInterval(() => { if (ctx.isIdle()) deliver(); }, 500);
+            timer ??= setInterval(() => {
+              sinceLast++;
+              sinceFirst++;
+              if (ctx.isIdle() && (sinceLast >= QUIET || sinceFirst >= LONGEST)) deliver();
+            }, 500);
           }
           return true;
         }
