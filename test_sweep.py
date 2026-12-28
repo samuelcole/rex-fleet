@@ -69,6 +69,26 @@ class SweepTest(unittest.TestCase):
             self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 3
         )
 
+    def test_receipts_survive_shift(self):
+        self.path.write_text("JOB-2")
+        [body] = self.poll()
+        self.assertIn("job-2 #2", body)
+        self.db.executescript("""
+            INSERT INTO shifts(successor,predecessor,block,handoff,started)
+                VALUES('pi_next','pi_main','d','{}',CURRENT_TIMESTAMP);
+            UPDATE workers SET sid='pi_next' WHERE name='coordinator';
+            UPDATE workers SET manager='pi_next' WHERE manager='pi_main';
+            UPDATE messages SET recipient='pi_next',created=datetime('now','-1 hour')
+                WHERE recipient='pi_main' AND opened IS NULL;
+        """)
+        fleet.me = "pi_next"
+        self.epoch = sweep.ownership()
+        self.previous = {}
+        self.poll()
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 3
+        )
+
     def test_busy_opened_and_deferred(self):
         self.call.return_value = {"idle": False}
         self.db.execute("INSERT INTO later VALUES(2,9999999999)")

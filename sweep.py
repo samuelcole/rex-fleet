@@ -29,7 +29,7 @@ def ownership():
 
 
 def tickets(path):
-    names = set(path.read_text(encoding="utf-8").split()) - {"coordinator"}
+    names = set(path.read_text(encoding="utf-8").lower().split()) - {"coordinator"}
     return {
         name: sid
         for name, sid in fleet.db.execute(
@@ -109,9 +109,15 @@ def poll(path, epoch, previous, send):
         # sweeps. A status change alone never re-arms a reminder for this mail.
         if alerts:
             for body, created in fleet.db.execute(
-                """SELECT body,CAST(strftime('%s',created) AS INTEGER) FROM messages
-                   WHERE sender=? AND recipient=? AND substr(body,1,?)=? ORDER BY id DESC""",
-                (fleet.me, fleet.me, len(PREFIX), PREFIX),
+                # A shift moves unread receipts but preserves their sender.
+                """WITH managers(sid) AS (
+                       SELECT ? UNION SELECT predecessor FROM shifts WHERE started IS NOT NULL
+                       UNION SELECT successor FROM shifts WHERE started IS NOT NULL
+                   )
+                   SELECT body,CAST(strftime('%s',created) AS INTEGER) FROM messages
+                   WHERE sender IN managers AND recipient IN managers
+                   AND substr(body,1,?)=? ORDER BY id DESC""",
+                (fleet.me, len(PREFIX), PREFIX),
             ):
                 if now - created < 900:
                     alerts = []

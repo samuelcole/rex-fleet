@@ -14,15 +14,22 @@ printf '%s\n' task-1 task-3 > "$HOME/.example-active"
 python3 sweep.py "$HOME/.example-active"
 ```
 
-That previews one check without mailing anyone. To send reminders, run this in
-a foreground shell that can stay open for the requested time:
+That previews one check without mailing anyone. For repeated checks, launch a
+bounded background job explicitly so the coordinator's shell tool returns and
+Pi can deliver mail. For example, in a shell that supports background jobs:
 
 ```sh
-python3 sweep.py "$HOME/.example-active" --minutes 120 --send
+log=$(mktemp) || exit 1
+nohup python3 sweep.py "$HOME/.example-active" --minutes 120 --send </dev/null >"$log" 2>&1 &
+printf 'Sweep PID %s, log %s\n' "$!" "$log"
 ```
 
+Keep the PID and check the private log for errors. To stop early, verify the PID
+still belongs to this job before using `kill PID`. If the shell reaps background
+jobs, use a single check instead; don't block the coordinator with a long poll.
+
 The script inherits the fleet and session. It checks immediately, then every
-five minutes for less than the given duration (maximum 36 hours). Ctrl-C stops it.
+five minutes for less than the given duration (maximum 36 hours). It exits on errors.
 Omit `--send` to preview throughout; previews aren't stored and can repeat.
 No scheduler, background service or recovery on exit is included.
 
