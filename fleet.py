@@ -211,9 +211,16 @@ def claude_record(row, prompt=None):
     print(row["sid"], block)
 
 
-def claude_resume(prompt=None):
+def resume_target(expected_sid):
+    row = worker("coordinator")
+    if expected_sid is not None and row["sid"] != expected_sid:
+        raise SystemExit("The coordinator was replaced before launch")
+    return row
+
+
+def claude_resume(prompt=None, expected_sid=None):
     with ownership_lock():
-        row = worker("coordinator")
+        row = resume_target(expected_sid)
         if not is_claude(row["sid"]):
             raise SystemExit(f"This fleet's manager uses {harness(row['sid'])}")
         claude_record(row, prompt)
@@ -230,11 +237,13 @@ def pi_start(ref, directory, prompt=None):
 def first_prompt(path):
     """Read a manager's first prompt, and say that a person may not have written it."""
     try:
-        text = Path(path).read_text(encoding="utf-8").strip()
+        with Path(path).open(encoding="utf-8") as source:
+            text = source.read(8001)
     except (OSError, UnicodeDecodeError) as exc:
         raise SystemExit(f"Can't read the prompt file {path}: {exc}") from exc
-    if not 0 < len(text) <= 8000 or "\0" in text:
+    if len(text) > 8000 or not text.strip() or "\0" in text:
         raise SystemExit("Use a prompt file with 1–8000 characters of text")
+    text = text.strip()
     return (
         "Rex Fleet is passing on these first instructions from whoever started this "
         "fleet. That may be a person or another agent, and Fleet can't tell which. "
@@ -261,8 +270,9 @@ def start_local(ref, directory, create, resume, prompt=None):
         # An earlier start failed before a tab opened. Start again from scratch.
         db.execute("DELETE FROM workers")
         create("coordinator", ref, path, None)
+        sid = worker("coordinator")["sid"]
     try:
-        resume(prompt)
+        resume(prompt, expected_sid=sid)
     except (OSError, subprocess.SubprocessError):
         print(
             "The manager's tab didn't open. Fix the error, then run the same "
@@ -295,16 +305,20 @@ def pi_record(row, prompt=None):
     print(row["sid"], block)
 
 
-def pi_resume(prompt=None):
+def pi_resume(prompt=None, expected_sid=None):
     with ownership_lock():
-        row = worker("coordinator")
+        row = resume_target(expected_sid)
         if not is_pi(row["sid"]):
             raise SystemExit(f"This fleet's manager uses {harness(row['sid'])}")
         pi_record(row, prompt)
 
 
 def cmd(*args):
-    out = subprocess.check_output(args, text=True, timeout=20)
+    try:
+        out = subprocess.check_output(args, text=True, timeout=20)
+    except subprocess.TimeoutExpired as exc:
+        # Keep the timeout type for callers, but never print prompt arguments.
+        raise subprocess.TimeoutExpired(args[:1], exc.timeout) from None
     return json.loads(out) if out.strip() else {"data": None}
 
 

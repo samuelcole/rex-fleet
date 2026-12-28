@@ -9,6 +9,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import fleet
 
 here = Path(__file__).resolve().parent
 solutions = {
@@ -120,6 +123,54 @@ class FirstRunTests(unittest.TestCase):
         with db:
             db.execute("UPDATE workers SET block='block:1'")
         self.assertIn("pi-resume", self.fleet(*start, REX_BLOCK="b").stderr)
+
+    def test_replaced_start_never_receives_the_prompt(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.executescript(fleet.schema)
+        for harness in ("pi", "claude"):
+            with (
+                self.subTest(harness=harness),
+                patch.object(fleet, "db", db, create=True),
+                patch.object(fleet, harness + "_record") as record,
+            ):
+
+                def create(*args):
+                    db.execute(
+                        "INSERT INTO workers VALUES('coordinator',?,NULL,NULL)",
+                        (harness + "_old",),
+                    )
+
+                def replace_then_resume(*args, **kwargs):
+                    with db:
+                        db.execute("UPDATE workers SET sid=?", (harness + "_new",))
+                    getattr(fleet, harness + "_resume")(*args, **kwargs)
+
+                with self.assertRaisesRegex(SystemExit, "replaced"):
+                    fleet.start_local(
+                        "model", self.home, create, replace_then_resume, "private brief"
+                    )
+                record.assert_not_called()
+
+    def test_launch_timeout_does_not_print_the_brief(self):
+        with patch(
+            "fleet.subprocess.check_output",
+            side_effect=subprocess.TimeoutExpired(
+                ["rex", "window", "new", "private brief"], 20
+            ),
+        ):
+            with self.assertRaisesRegex(subprocess.TimeoutExpired, "timed out") as exc:
+                fleet.cmd("rex", "window", "new", "private brief")
+            self.assertNotIn("private brief", str(exc.exception))
+
+    def test_prompt_limit_applies_before_stripping_whitespace(self):
+        brief = self.home / "brief.md"
+        brief.write_text("a" + " " * 8000)
+        with self.assertRaises(SystemExit):
+            fleet.first_prompt(brief)
+        brief.write_text("é" * 8000)
+        self.assertTrue(fleet.first_prompt(brief).endswith("é" * 8000))
 
     def test_first_prompt_reaches_the_manager_with_a_label(self):
         self.tool("pi", "echo 'provider model context'; echo 'openai gpt-x 1M'")
