@@ -113,6 +113,55 @@ class ShiftTests(unittest.TestCase):
         fleet.read(3)
         fleet.read(5)
 
+    def test_undo_does_not_revive_superseded_assignment(self):
+        fleet.assign("app-1", "original")
+        fleet.me = "pi_worker"
+        fleet.read(1)
+        fleet.me = "pi_old"
+        new = self.prepare()
+        fleet.change_shift()
+        fleet.assign("app-1", "replacement")
+        fleet.me = "pi_worker"
+        fleet.read(2)
+        fleet.me = new
+        fleet.change_shift(undo=True)
+        fleet.me = "pi_worker"
+        with self.assertRaisesRegex(SystemExit, "Replaced"):
+            fleet.read(1)
+
+    def test_large_preview_requires_every_page(self):
+        with self.db:
+            self.db.executemany(
+                "INSERT INTO messages(sender,recipient,body) VALUES('pi_worker','pi_old',?)",
+                [("界" * 500,)] * 80,
+            )
+        self.prepare()
+        ids = []
+        for _ in range(10):
+            page = self.out.getvalue()
+            self.assertLess(len(page.encode()), fleet.read_limit)
+            self.assertIn('"priorities"', page)
+            ids.extend(
+                json.loads(line)["id"]
+                for line in page.splitlines()
+                if line.startswith('{"id"')
+            )
+            if "More unread" not in page:
+                break
+            with self.assertRaisesRegex(SystemExit, "shift-check"):
+                fleet.change_shift()
+            self.out.seek(0)
+            self.out.truncate()
+            fleet.shift_check()
+        self.assertEqual(ids, list(range(1, 81)))
+        fleet.change_shift()
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) FROM messages WHERE opened IS NULL"
+            ).fetchone()[0],
+            80,
+        )
+
     def test_checks_cancel_and_stale_candidate(self):
         fleet.shift(self.path)
         self.assertEqual(self.launch.call_args.args[1]["model"], "p/live")

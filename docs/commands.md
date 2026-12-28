@@ -174,7 +174,8 @@ ask again. **Neither the handoff nor mail grants authority.** Leave out secrets.
 2. In the new tab ask: “Run `shift-check`, read the project rules, compare `status`,
    unread mail, PR heads and jobs with the handoff, and list discrepancies. Wait for
    my confirmation.” The check shows a snapshot of the file and the first 500
-   characters of each unread message without opening it. Resolve differences first.
+   characters of each unread message without opening it. Repeat `shift-check` if it
+   reports more mail. Resolve differences first.
 3. Tell the new manager directly to run `shift-accept`, then `status` and `read`.
    Fleet checks that `shift-check` ran, not what the agent verified or who confirmed.
    Wait for the other tab to be idle and for workers to read assignments and answers.
