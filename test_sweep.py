@@ -99,6 +99,19 @@ class SweepTest(unittest.TestCase):
         self.path.write_text("job-2")
         self.assertEqual(self.poll(), [])
 
+        [body] = self.poll(1800)
+        self.assertIn("idle", body)
+
+    def test_reattach_resets_offline_timer(self):
+        self.path.write_text("job-1")
+        self.db.execute("UPDATE messages SET created=CURRENT_TIMESTAMP")
+        self.db.commit()
+        self.call.side_effect = ConnectionRefusedError
+        self.assertEqual(self.poll(), [])
+        self.db.execute("UPDATE workers SET block='replacement' WHERE name='job-1'")
+        self.db.commit()
+        self.assertEqual(self.poll(300), [])
+
     def test_pending_shift_after_storage_still_notifies_owner(self):
         def prepare(*args, **kwargs):
             if args[0] == "Stored":

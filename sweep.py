@@ -31,9 +31,9 @@ def ownership():
 def tickets(path):
     names = set(path.read_text(encoding="utf-8").lower().split()) - {"coordinator"}
     return {
-        name: sid
-        for name, sid in fleet.db.execute(
-            "SELECT name,sid FROM workers WHERE manager=? AND block IS NOT NULL",
+        name: (sid, block)
+        for name, sid, block in fleet.db.execute(
+            "SELECT name,sid,block FROM workers WHERE manager=? AND block IS NOT NULL",
             (fleet.me,),
         )
         if name in names and fleet.is_pi(sid)
@@ -65,7 +65,7 @@ def poll(path, epoch, previous, send):
         raise SystemExit(
             "Shift changed; restart the sweep from the current coordinator"
         )
-    observed = {name: (sid, mode(sid)) for name, sid in tickets(path).items()}
+    observed = {ticket: mode(ticket[0]) for ticket in tickets(path).values()}
     current = {}
     alerts = []
     # Never resolve 'coordinator' through a separate CLI send: a retired session
@@ -77,32 +77,36 @@ def poll(path, epoch, previous, send):
             )
         now = time.time()
         tick = time.monotonic()
-        for name, sid in sorted(tickets(path).items()):
-            if name not in observed or observed[name][0] != sid:
+        for name, ticket in sorted(tickets(path).items()):
+            if ticket not in observed:
                 continue
-            state = observed[name][1]
+            sid, block = ticket
+            state = observed[ticket]
             last = latest(sid)
             if not last:
                 continue
             number, sender, created, opened, deferred = last
             # A shift can transfer an unread report without transferring the
             # later reply sent by the previous coordinator.
-            if sender == sid and fleet.db.execute(
-                """SELECT 1 FROM messages WHERE recipient=? AND id>? AND sender IN (
+            answered = (
+                sender == sid
+                and fleet.db.execute(
+                    """SELECT 1 FROM messages WHERE recipient=? AND id>? AND sender IN (
                        SELECT predecessor FROM shifts WHERE started IS NOT NULL
                        UNION SELECT successor FROM shifts WHERE started IS NOT NULL
                    ) LIMIT 1""",
-                (sid, number),
-            ).fetchone():
-                continue
+                    (sid, number),
+                ).fetchone()
+            )
             if deferred and not opened:
                 continue  # Don't wake the coordinator early for held mail.
-            key = (sid, number, state)
+            key = (sid, block, number, state)
             current[key] = previous.get(key, tick)
             elapsed = tick - current[key]
             reason = None
             if (
                 sender == sid
+                and not answered
                 and not deferred
                 and now - created >= 600
                 and (not opened or state != "busy")
@@ -187,7 +191,7 @@ def main():
     uri = (fleet.state / "fleet.sqlite3").as_uri() + (
         "?mode=rw" if args.send else "?mode=ro"
     )
-    with closing(sqlite3.connect(uri, uri=True)) as fleet.db:
+    with closing(sqlite3.connect(uri, uri=True, timeout=30)) as fleet.db:
         fleet.db.row_factory = sqlite3.Row
         epoch = ownership()
         previous = {}
