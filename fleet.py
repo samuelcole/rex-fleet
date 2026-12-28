@@ -199,7 +199,14 @@ def native_status(sid):
     sessions = probe("claude", "agents", "--json")
     if not isinstance(sessions, list) or not all(isinstance(s, dict) for s in sessions):
         raise ValueError("Invalid Claude Code session list")
-    matches = [item for item in sessions if item.get("sessionId") == sid[7:]]
+    matches = []
+    for item in sessions:
+        identity = item.get("sessionId")
+        if not isinstance(identity, str) or not identity:
+            raise ValueError("Unidentified Claude Code session")
+        # Only a complete list of identifiable sessions can establish absence.
+        if str(uuid.UUID(identity)) == sid[7:]:
+            matches.append(item)
     if not matches:
         raise ConnectionRefusedError("Claude Code session is offline")
     if len(matches) != 1 or not matches[0].get("pid"):

@@ -103,6 +103,19 @@ class Mixed(unittest.TestCase):
         with self.assertRaises(ConnectionRefusedError):
             fleet.native_status(sid)
 
+    def test_unidentified_session_is_not_evidence_of_exit(self):
+        sid = self.spawn()
+        for item in (
+            {},
+            {"sessionId": None},
+            {"sessionId": 3},
+            {"sessionId": " "},
+            {"sessionId": "invalid"},
+        ):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                self.cmd.side_effect = [[{"pid": 12, "status": "idle", **item}]]
+                fleet.native_status(sid)
+
     def test_probe_failures_are_unknown_at_either_step(self):
         sid = self.spawn()
         session = {"sessionId": sid[7:], "pid": 12, "status": "idle"}
