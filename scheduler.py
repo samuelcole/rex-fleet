@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Coordinator-only dispatch of explicitly queued work to attached Pi tickets."""
+"""Dispatch queued work from a Pi coordinator to Pi and native Claude tickets."""
 
 import argparse
 import json
@@ -49,16 +49,23 @@ def sample(rows):
     for name, sid, block, manager in rows:
         if (
             not block
-            or not fleet.is_pi(sid)
+            or not (fleet.is_pi(sid) or fleet.is_claude(sid))
             or (name != "coordinator" and manager != fleet.me)
         ):
-            raise ValueError(f"Cannot account for {name}; attached Pi fleet required")
-        status = fleet.pi_call(sid, "status")
+            raise ValueError(f"Cannot account for {name}; verify its attachment")
+        status = fleet.scheduled_status(sid)
+        if fleet.is_claude(sid) and status.get("model") is None:
+            # We know the pool, but do not authorize dispatch based on a
+            # launch setting when the live model cannot be confirmed.
+            status = {**status, "model": "claude-code/"}
         if (
             not isinstance(status, dict)
             or type(status.get("idle")) is not bool
             or not isinstance(status.get("model"), str)
-            or not all(status["model"].partition("/")[::2])
+            or (
+                not all(status["model"].partition("/")[::2])
+                and not fleet.is_claude(sid)
+            )
         ):
             raise ValueError(f"Unknown status or provider: {name}")
         result[name] = (sid, block, status["model"], status["idle"])
@@ -87,6 +94,8 @@ def enqueue(name, brief, deps, priority, earliest):
     if not target:
         raise ValueError("No attached ticket")
     sid, block, model, _ = sample(target)[name]
+    if not model.partition("/")[2]:
+        raise ValueError("Cannot verify the current model; do not automate this ticket")
     with fleet.ownership_lock():
         if before != epoch() or rows != roster():
             raise SystemExit("Fleet changed; check the ticket again")
@@ -158,7 +167,12 @@ def change(number, action, reason):
         # Commit cancellation first. Even if the bridge is offline or a
         # notification already began a turn, the brief cannot be read.
         try:
-            fleet.pi_call(job["sid"], "withdraw", mail=job["mail"])
+            if fleet.is_claude(job["sid"]):
+                from claude_bridge import forget
+
+                forget(fleet.state, job["sid"], job["mail"])
+            else:
+                fleet.pi_call(job["sid"], "withdraw", mail=job["mail"])
         except (OSError, ValueError) as exc:
             raise SystemExit(
                 f"Cancelled job {number}; verify pending notice {job['mail']}: {exc}"

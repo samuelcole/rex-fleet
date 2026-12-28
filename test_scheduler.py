@@ -64,6 +64,47 @@ class Dispatch(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE messages SET opened='read'")
 
+    def native(self):
+        with self.db:
+            self.db.execute("UPDATE workers SET sid='claude_native' WHERE name='other'")
+        self.live["pi_a"]["model"] = "claude-code/opus"
+        return patch.object(
+            fleet,
+            "native_status",
+            create=True,
+            return_value={"idle": True, "model": "claude-code/opus"},
+        ).start()
+
+    def test_native_shares_provider_and_withdraws_via_hook(self):
+        self.native()
+        self.limit(1, "claude-code")
+        self.add("other")
+        self.add("build")
+        self.live["pi_a"]["idle"] = False
+        self.assertFalse(self.step())
+        self.live["pi_a"]["idle"] = True
+        self.assertEqual(self.step(), ["claude_native"])
+        with self.assertRaisesRegex(SystemExit, "reservation"):
+            fleet.manage("close", "other")
+        with (
+            patch.object(fleet, "state", self.path.parent, create=True),
+            patch("claude_bridge.forget") as forget,
+        ):
+            q.change(1, "cancel", "withdraw native notice")
+            forget.assert_called_once_with(self.path.parent, "claude_native", 1)
+        self.assertEqual(self.step(), ["claude_native", "pi_a"])
+
+    def test_native_without_live_model_counts_but_cannot_receive_job(self):
+        status = self.native()
+        status.return_value = {"idle": False, "model": None}
+        self.limit(1, "claude-code")
+        with self.assertRaisesRegex(ValueError, "current model"):
+            self.add("other")
+        self.add("build")
+        self.assertFalse(self.step())
+        status.return_value["idle"] = True
+        self.assertEqual(self.step(), ["pi_a"])
+
     def test_default_pause_dry_run_and_coordinator_budget(self):
         self.add()
         self.assertEqual(self.step(), [])

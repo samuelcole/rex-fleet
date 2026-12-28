@@ -677,6 +677,14 @@ def wait_for_exit(pid, name):
         time.sleep(0.05)
 
 
+def scheduled_status(sid):
+    if is_pi(sid):
+        return pi_call(sid, "status")
+    if is_claude(sid) and "native_status" in globals():
+        return globals()["native_status"](sid)
+    raise ValueError("No scheduling adapter for this harness")
+
+
 def has_dispatch_queue():
     return db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dispatch_queue'"
@@ -690,6 +698,10 @@ def manage(action, name, ref=None):
     sid = row["sid"]
     if row["manager"] != me or me == sid:
         raise SystemExit("Requires an idle worker you own")
+    if has_dispatch_queue() and db.execute(
+        "SELECT 1 FROM dispatch_queue WHERE sid=? AND state='running'", (sid,)
+    ).fetchone():
+        raise SystemExit("Reconcile this ticket's scheduler reservation first")
     if is_claude(sid):
         if action != "close":
             raise SystemExit("Use /model in the native Claude Code tab")
@@ -712,10 +724,6 @@ def manage(action, name, ref=None):
     if is_pi(sid):
         if not row["block"]:
             raise SystemExit("Attach this Pi worker first")
-        if has_dispatch_queue() and db.execute(
-            "SELECT 1 FROM dispatch_queue WHERE sid=? AND state='running'", (sid,)
-        ).fetchone():
-            raise SystemExit("Reconcile this ticket's scheduler reservation first")
         if action == "switch":
             model(ref)
             if "#" in ref:
@@ -1020,7 +1028,7 @@ def read(number=None):
                         or job["sid"] != me
                         or job["block"] != ticket["block"]
                         or job["name"] != ticket["name"]
-                        or pi_call(me, "status").get("model") != job["model"]
+                        or scheduled_status(me).get("model") != job["model"]
                     ):
                         raise SystemExit("Scheduled assignment changed; contact coordinator")
             envelope["ticket"] = ticket["name"]
