@@ -15,6 +15,7 @@ running in the background except the sessions themselves.
 | File | Purpose |
 | --- | --- |
 | `fleet.py` | Commands, database, OpenCode support |
+| `pulls.py` | [PR ownership](commands.md#pull-request-ownership), GitHub inventory and session checks |
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
 | `doctor.py` | The read-only setup check |
