@@ -111,6 +111,23 @@ class NamedTests(unittest.TestCase):
             claude_bridge.forget(state, sid, 5)
             self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
 
+    def test_claude_first_due_bundles_newer_mail_once(self):
+        sid = "claude_" + str(uuid.uuid4())
+        with tempfile.TemporaryDirectory() as temp, patch("claude_bridge.time.time") as now:
+            state = Path(temp) / "fleets" / "trial"
+            folder, _ = claude_bridge.paths(state, sid)
+            now.return_value = 1000
+            claude_bridge.wake(state, sid, 1, 1300)
+            now.return_value = 1240
+            claude_bridge.wake(state, sid, 2, 1540)
+            self.assertEqual(claude_bridge.until_due(folder), 60)
+            now.return_value = 1300
+            self.assertEqual(claude_bridge.until_due(folder), 0)
+            self.assertEqual(claude_bridge.take(folder, "mail", "later"), [1, 2])
+            now.return_value = 1540
+            self.assertIsNone(claude_bridge.until_due(folder))
+            self.assertEqual(claude_bridge.take(folder, "mail", "later"), [])
+
     def test_claude_held_marker_survives_a_concurrent_retry(self):
         sid = "claude_" + str(uuid.uuid4())
         replace = Path.replace
