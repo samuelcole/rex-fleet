@@ -52,6 +52,49 @@ class SweepTest(unittest.TestCase):
             )
         ]
 
+    def test_no_status_request_without_direct_mail(self):
+        self.db.execute("DELETE FROM messages WHERE id=2")
+        self.db.commit()
+        [body] = self.poll()
+        self.assertIn("job-1 #1", body)
+        self.assertNotIn(
+            ("pi_two", "status"), [call.args for call in self.call.call_args_list]
+        )
+
+    def test_timeout_skips_only_that_ticket_until_next_poll(self):
+        def status(sid, action, **kwargs):
+            if sid == "pi_one":
+                raise TimeoutError
+            return {"idle": True}
+
+        self.call.side_effect = status
+        [body] = self.poll()
+        self.assertNotIn("job-1", body)
+        self.assertIn("job-2 #2", body)
+        self.call.side_effect = None
+        self.db.execute("UPDATE messages SET created=datetime('now','-1 hour')")
+        self.db.commit()
+        _, retry = self.poll(3600)
+        self.assertIn("job-1 #1", retry)
+
+    def test_mail_arriving_during_status_does_not_inherit_idle_sample(self):
+        self.path.write_text("job-1")
+
+        def new_mail(*args):
+            self.db.execute(
+                "INSERT INTO messages(sender,recipient) VALUES('pi_main','pi_one')"
+            )
+            self.db.commit()
+            return {"idle": True}
+
+        self.call.side_effect = new_mail
+        self.assertEqual(self.poll(), [])
+        self.call.side_effect = None
+        self.assertEqual(self.poll(300), [])
+        self.assertEqual(self.poll(1800), [])
+        [body] = self.poll(2100)
+        self.assertIn("job-1 #3: idle", body)
+
     def test_bundle_once_even_after_restart_and_mode_change(self):
         with patch("builtins.print") as output:
             self.assertEqual(self.poll(send=False), [])

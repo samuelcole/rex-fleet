@@ -65,7 +65,16 @@ def poll(path, epoch, previous, send):
         raise SystemExit(
             "Shift changed; restart the sweep from the current coordinator"
         )
-    observed = {ticket: mode(ticket[0]) for ticket in tickets(path).values()}
+    observed = {}
+    for name, ticket in tickets(path).items():
+        sid, _ = ticket
+        last = latest(sid)
+        if not last:
+            continue
+        try:
+            observed[ticket] = (last[0], mode(sid))
+        except TimeoutError:
+            print(f"{name}: status timed out; skipping this sample", flush=True)
     current = {}
     alerts = []
     # Never resolve 'coordinator' through a separate CLI send: a retired session
@@ -81,9 +90,9 @@ def poll(path, epoch, previous, send):
             if ticket not in observed:
                 continue
             sid, block = ticket
-            state = observed[ticket]
+            sampled_number, state = observed[ticket]
             last = latest(sid)
-            if not last:
+            if not last or last[0] != sampled_number:
                 continue
             number, sender, created, opened, deferred = last
             # A shift can transfer an unread report without transferring the

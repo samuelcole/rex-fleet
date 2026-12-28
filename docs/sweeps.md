@@ -29,7 +29,7 @@ still belongs to this job before using `kill PID`. If the shell reaps background
 jobs, use a single check instead; don't block the coordinator with a long poll.
 
 The script inherits the fleet and session. It checks immediately, then every
-five minutes for less than the given duration (maximum 36 hours). It exits on errors.
+five minutes for less than the given duration (maximum 36 hours). A worker status timeout skips that ticket for this pass; other errors stop the sweep.
 Omit `--send` to preview throughout; previews aren't stored and can repeat.
 No scheduler, background service or recovery on exit is included.
 
@@ -43,7 +43,9 @@ can't infer a hold, a finished task or a background job from a tab's state.
   isn't treated as a question; unread deferred mail also suppresses state alerts.
 - With the same latest mail, offline qualifies after five observed minutes and
   idle after thirty. These timers start over on a new run, new mail, removal from
-  the list or a change of state. A single check can't establish either duration.
+  the list, a status timeout or a change of state. If new mail arrives during
+  a status check, the next poll starts a fresh timer. A single check can't
+  establish either duration.
 - The coordinator gets one bundle at most every fifteen minutes. A stored sweep
   mentioning that last message suppresses further reminders for it, even after a
   restart or status change. New direct mail makes the ticket eligible again.
