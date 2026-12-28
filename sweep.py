@@ -85,6 +85,16 @@ def poll(path, epoch, previous, send):
             if not last:
                 continue
             number, sender, created, opened, deferred = last
+            # A shift can transfer an unread report without transferring the
+            # later reply sent by the previous coordinator.
+            if sender == sid and fleet.db.execute(
+                """SELECT 1 FROM messages WHERE recipient=? AND id>? AND sender IN (
+                       SELECT predecessor FROM shifts WHERE started IS NOT NULL
+                       UNION SELECT successor FROM shifts WHERE started IS NOT NULL
+                   ) LIMIT 1""",
+                (sid, number),
+            ).fetchone():
+                continue
             if deferred and not opened:
                 continue  # Don't wake the coordinator early for held mail.
             key = (sid, number, state)
@@ -144,8 +154,11 @@ def poll(path, epoch, previous, send):
     if alerts and send:
         print("Stored", number, flush=True)
         with fleet.ownership_lock():
-            if ownership() == epoch:
+            # A pending (not accepted) shift still leaves this inbox ours.
+            # Finish delivery of committed mail before stopping the sweep.
+            if fleet.worker("coordinator")["sid"] == fleet.me:
                 fleet.notify(number)
+            ownership()
     return current
 
 

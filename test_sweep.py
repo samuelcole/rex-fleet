@@ -89,6 +89,31 @@ class SweepTest(unittest.TestCase):
             self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 3
         )
 
+    def test_transferred_report_already_answered(self):
+        self.db.executescript("""
+            INSERT INTO shifts(successor,predecessor,block,handoff,started)
+                VALUES('pi_main','pi_old','d','{}',CURRENT_TIMESTAMP);
+            INSERT INTO messages(sender,recipient) VALUES('pi_old','pi_two');
+        """)
+        self.epoch = sweep.ownership()
+        self.path.write_text("job-2")
+        self.assertEqual(self.poll(), [])
+
+    def test_pending_shift_after_storage_still_notifies_owner(self):
+        def prepare(*args, **kwargs):
+            if args[0] == "Stored":
+                self.db.executescript("""
+                    INSERT INTO shifts(successor,predecessor,block,handoff)
+                        VALUES('pi_next','pi_main','d','{}');
+                """)
+
+        with (
+            patch("builtins.print", side_effect=prepare),
+            self.assertRaises(SystemExit),
+        ):
+            self.poll()
+        self.assertEqual(self.call.call_args.args, ("pi_main", "notice"))
+
     def test_busy_opened_and_deferred(self):
         self.call.return_value = {"idle": False}
         self.db.execute("INSERT INTO later VALUES(2,9999999999)")
