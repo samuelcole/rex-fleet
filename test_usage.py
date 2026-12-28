@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from examples.usage.usage import instant, pace, summarize
 
@@ -42,6 +43,16 @@ class UsageTests(unittest.TestCase):
             rows, skipped = summarize([(1, root)], None)
             self.assertEqual(rows[1]['input'], 100)
             self.assertEqual(skipped, 4)
+
+    def test_bad_time_and_deep_json(self):
+        with self.assertRaises(ValueError):
+            instant(False)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'worker.jsonl'
+            path.write_text('[' * 5000 + ']' * 5000)
+            self.assertEqual(summarize([(1, path)], None), ({}, 1))
+            with patch('os.scandir', side_effect=PermissionError), self.assertRaises(PermissionError):
+                summarize([(1, path.parent)], None)
 
     def test_pace_is_from_readings_not_tokens(self):
         self.assertEqual(pace(20, 40, 4, 12), (5, 5, 100))

@@ -1,6 +1,7 @@
 """Local Pi / Claude Code token counts and an independent plan-usage projection."""
 import argparse
 import json
+import os
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,7 @@ CLAUDE = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_cre
 
 
 def instant(value):
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         return datetime.fromtimestamp(value / 1000, timezone.utc)
     if not isinstance(value, str):
         raise ValueError('expected an ISO timestamp')
@@ -21,13 +22,27 @@ def instant(value):
     return result
 
 
+def logs(path):
+    if not path.is_dir():
+        yield path
+        return
+
+    def fail(error):
+        raise error
+
+    for directory, _, names in os.walk(path, onerror=fail):
+        for name in names:
+            if name.endswith('.jsonl'):
+                yield Path(directory) / name
+
+
 def summarize(paths, since):
     # Keep the last usage snapshot for each identified response, not each chunk.
     seen = {}
     skipped = 0
     files = set()
     for group, path in paths:
-        for file in sorted(path.rglob('*.jsonl')) if path.is_dir() else [path]:
+        for file in logs(path):
             file = file.resolve()
             if file in files or file.is_dir():
                 continue
@@ -55,7 +70,7 @@ def summarize(paths, since):
                         identity = msg.get('id') if native else entry.get('id')
                         key = (file, identity or line_no)
                         seen[key] = (group, counts)
-                    except (ValueError, AttributeError, TypeError, OverflowError, OSError):
+                    except (ValueError, AttributeError, TypeError, OverflowError, OSError, RecursionError):
                         skipped += 1
     totals = {}
     for group, counts in seen.values():
