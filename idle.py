@@ -146,7 +146,9 @@ class Monitor:
             self.since = tick
         self.previous, self.last = (rows, state), tick
         print(
-            json.dumps(dict(at=int(time.time()), state=state, seconds=self.seconds)),
+            json.dumps(
+                {"at": int(time.time()), "state": state, "seconds": self.seconds}
+            ),
             flush=True,
         )
         if state in ("idle", "unknown") and tick - self.since >= 900:
