@@ -157,6 +157,21 @@ class PullTests(unittest.TestCase):
             pulls.guard(fleet, "app-1")
             self.assertFalse(fleet.db.execute("SELECT 1 FROM pr_owners").fetchone())
 
+    def test_release_during_assignment_cannot_be_undone(self):
+        pulls.own(fleet, "coordinator", ["a/b#1"])
+
+        def fetch(endpoint, query):
+            if endpoint.endswith("/2"):
+                with patch.object(pulls, "github", return_value=["closed"]):
+                    pulls.release(fleet, "a/b#1")
+            return ["open"]
+
+        self.gh.side_effect = fetch
+        with self.assertRaisesRegex(SystemExit, "retry"):
+            pulls.own(fleet, "app-1", ["a/b#1", "a/b#2"])
+        pulls.guard(fleet, "app-1")
+        self.assertFalse(fleet.db.execute("SELECT 1 FROM pr_owners").fetchone())
+
     def test_track_during_close_requires_new_check(self):
         with patch.object(fleet, "me", "pi_one"):
             fleet.pre_closed()

@@ -112,9 +112,24 @@ def live(f, row):
         return False
 
 
+def revision(f):
+    row = f.db.execute("SELECT revision FROM pr_revision WHERE id=1").fetchone()
+    return row[0] if row else 0
+
+
+def begin_change(f, expected=None):
+    # Inside ownership_lock. Even a release with no existing owner must
+    # invalidate an in-flight assignment verified before the PR closed.
+    manager(f)
+    current = revision(f)
+    if expected is not None and expected != current:
+        raise SystemExit("PR tracking changed during verification; retry")
+    f.db.execute("INSERT OR REPLACE INTO pr_revision VALUES(1,?)", (current + 1,))
+
+
 def track(f, repos):
     with f.ownership_lock():
-        manager(f)
+        begin_change(f)
         for repo in repos:
             f.db.execute(
                 "INSERT OR IGNORE INTO pr_repos VALUES(?)", (repository(repo),)
@@ -133,6 +148,7 @@ def own(f, name, refs):
         raise SystemExit(
             "Cannot verify OpenCode session identity; use a Pi or Claude Code owner"
         )
+    expected = revision(f)
     assignments = [reference(ref) for ref in refs]
     repos = tracked(f)
     for repo, number in assignments:
@@ -151,7 +167,7 @@ def own(f, name, refs):
             "Cannot verify an open session; check status or attach it first"
         )
     with f.ownership_lock():
-        manager(f)
+        begin_change(f, expected)
         if tuple(row) != tuple(f.worker(name)):
             raise SystemExit("Session changed; retry")
         for repo, number in assignments:
@@ -178,10 +194,11 @@ def own(f, name, refs):
 def release(f, ref):
     manager(f)
     repo, number = reference(ref)
+    expected = revision(f)
     if github(f"repos/{repo}/pulls/{number}", ".state") != ["closed"]:
         raise SystemExit("Still open or unverified; transfer it with pr-own instead")
     with f.ownership_lock():
-        manager(f)
+        begin_change(f, expected)
         f.db.execute("DELETE FROM pr_owners WHERE repo=? AND number=?", (repo, number))
         f.db.execute("DELETE FROM pr_work WHERE repo=? AND number=?", (repo, number))
 

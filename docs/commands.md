@@ -116,6 +116,8 @@ shift, but GitHub doesn't provide an atomic snapshot. Retry after changes.
 Idle is fine. An empty database is not a clean check. `pr-own` verifies every
 PR in the batch is open before recording or transferring responsibility locally.
 Follow it with `pr-check`. It doesn't send a brief or grant approval.
+If another tracking, assignment or release command finishes during GitHub
+verification, retry the interrupted assignment, release or worker close.
 
 Only Pi and Claude Code sessions can own PRs. This includes `coordinator` for
 work the manager owns directly. That role follows handover; worker links pin

@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS pr_work(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL,
   PRIMARY KEY(repo, number, name));
 CREATE TABLE IF NOT EXISTS pr_repos(repo TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS pr_revision(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pr_owners(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, sid TEXT,
   PRIMARY KEY(repo, number));
@@ -702,12 +703,12 @@ def pre_closed():
 def manage(action, name, ref=None):
     # GitHub I/O outside the write lock. Recheck local guards inside.
     if action == "close":
-        repos = pulls.tracked(sys.modules[__name__])
-        if repos:
+        revision = pulls.revision(sys.modules[__name__])
+        if db.execute("SELECT 1 FROM pr_repos").fetchone():
             pulls.check(sys.modules[__name__])
     with ownership_lock():
-        if action == "close" and repos != pulls.tracked(sys.modules[__name__]):
-            raise SystemExit("Tracked repositories changed during close; retry")
+        if action == "close" and revision != pulls.revision(sys.modules[__name__]):
+            raise SystemExit("Tracked repositories or PR ownership changed during close; retry")
         manage_locked(action, name, ref)
 
 
