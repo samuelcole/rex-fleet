@@ -16,6 +16,8 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   });
   const handlers = {};
   const sent = [];
+  const commands = [];
+  let held = [];
   let idle = false;
   const ctx = {
     ui: { setStatus() {} },
@@ -24,7 +26,14 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
       getSessionId: () => "example",
     },
   };
-  fleet({ on: (event, fn) => { handlers[event] = fn; }, sendMessage: (...args) => sent.push(args) });
+  fleet({
+    on: (event, fn) => { handlers[event] = fn; },
+    sendMessage: (...args) => sent.push(args),
+    exec: async (command, args) => {
+      commands.push(args.slice(1));
+      return { code: 0, stdout: JSON.stringify(held) };
+    },
+  });
   t.after(() => {
     handlers.session_shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -47,7 +56,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
     notice: { id: `mail${mail}`, text: `Read ${mail}`, metadata: { mail } },
   });
   const tick = () => t.mock.timers.tick(5000);
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
   // Mail read while busy never wakes Pi, even if its notice arrives late.
   await send(1);
   await request("read", { mail: 1 });
@@ -157,4 +166,57 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   await request("read", { mail: 40 });
   tick();
   assert.equal(sent.length, 7);
+
+  // Later mail starts no run and doesn't keep Pi busy.
+  const later = (mail, due = 1_800_000) => ({
+    id: `mail${mail}`, text: `Later ${mail}`, metadata: { mail, later: due / 1000 },
+  });
+  await request("notice", { notice: later(50) });
+  tick();
+  assert.equal(sent.length, 7);
+  assert.equal((await request("status")).result.idle, true);
+  // A run started by a person gets it.
+  const start = () => handlers.before_agent_start({ systemPrompt: "" });
+  assert.equal(start().message.content, "Later 50");
+  assert.equal(start().message, undefined);
+  // If that run stops before answering, it waits again without waking Pi.
+  reply("aborted");
+  tick();
+  assert.equal(sent.length, 7);
+  assert.equal(start().message.content, "Later 50");
+  reply("stop");
+  // So does a run that is already going, and one that other mail starts.
+  idle = false;
+  await request("notice", { notice: later(51) });
+  assert.equal(step().entries[1].content, "Later 51");
+  reply("stop");
+  await request("notice", { notice: later(52) });
+  await send(53);
+  idle = true;
+  tick();
+  assert.equal(sent.length, 8);
+  assert.equal(sent[7][0].content, "Later 52\n\nRead 53");
+  reply("stop");
+  // Nothing else wakes Pi: the time limit does.
+  await request("notice", { notice: later(54, Date.now() + 1_800_000) });
+  t.mock.timers.tick(1_700_000);
+  assert.equal(sent.length, 8);
+  t.mock.timers.tick(200_000);
+  assert.equal(sent.length, 9);
+  assert.equal(sent[8][0].content, "Later 54");
+  reply("stop");
+  // A reopened session gets back what it was holding.
+  assert.deepEqual(commands[0], ["--fleet", "trial", "held"]);
+  held = [later(55, Date.now() + 1_800_000)];
+  handlers.session_shutdown();
+  await handlers.session_start({}, ctx);
+  tick();
+  assert.equal(sent.length, 9);
+  assert.equal(start().message.content, "Later 55");
+  // A shift withdraws a reminder, but undo can deliver the same unread mail.
+  await request("withdraw", { mail: 55 });
+  reply("aborted");
+  assert.equal(start().message, undefined);
+  await request("notice", { notice: held[0] });
+  assert.equal(start().message.content, "Later 55");
 });

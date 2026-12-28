@@ -26,14 +26,19 @@ shows the ID.
 | `spawn TICKET MODEL DIRECTORY` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
-| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. |
+| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
+| `send --later NAME 'message'` | Send mail that needs no reply, without [starting a turn](how-it-works.md#held-mail) for it. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
 | `read 7` | Read incoming mail 7 again. |
 | `notify 7` | Send the notice for your unread outgoing mail 7 again. |
+| `held` | Print the notices for your held mail. Pi's extension runs this when it opens. |
 | `switch TICKET MODEL` | Change an idle Pi or OpenCode worker's model for its next turn. |
 | `close TICKET` | Close an idle worker's tab and keep its history. |
 | `attach TICKET` | Reopen a closed worker with its history. |
+| `shift FILE [MODEL]` | Open a fresh Pi tab for a [shift](#change-coordinators). |
+| `shift-check`, `shift-accept` | Preview the handoff, then take over from the new Pi tab. |
+| `shift-cancel`, `shift-undo` | Cancel a pending shift or return to the previous live Pi manager. |
 | `handover SESSION_ID` | Give the fleet to another OpenCode session. |
 
 A ticket ID is letters and digits starting with a letter, a hyphen and a number, such
@@ -72,7 +77,9 @@ worktrees, claims and builds between them yourself.
 ## Delegating a ticket
 
 Give each coding worker an existing Git worktree of its own. After `spawn`, use
-`assign` for the brief and `send` for everything else:
+`assign` for the brief and `send` for everything else. Every mail starts a model turn,
+so use `send --later` for progress and results that need no reply, and plain `send` for
+blockers and questions:
 
 ```sh
 fleet.py --fleet my-project assign APP-12 'Claim APP-12, reproduce the bug and prepare a fix for review.'
@@ -117,9 +124,84 @@ Use Fleet to close and reopen workers. Closing tabs by hand, or switching conver
 inside one, leaves Fleet's records out of date. A closed OpenCode session can still
 receive mail and run.
 
+## Review
+
+```sh
+export REX_FLEET_REVIEWERS='anthropic=PROVIDER/MODEL'  # one is enough
+fleet.py review origin/main HEAD
+```
+
+`review` reads who wrote `BASE..HEAD` from the `Co-Authored-By` trailers and asks a
+fresh session to look for defects. One vendor is enough. If you name reviewers from
+several, it picks one that didn't write the change, which may catch more. Name each reviewer as `VENDOR=provider/model`, using
+models from `pi --list-models`, in `REX_FLEET_REVIEWERS` or with `--reviewer`.
+`anthropic` and `openai` stand for `noreply@anthropic.com` and `codex@openai.com`. For
+another vendor, use its trailer address as the vendor name.
+
+- If two vendors wrote the change, each one's commits are reviewed by the other, if
+  you have named both.
+- A missing or unknown trailer on any commit, including a person's, stops it before
+  anything runs. Merge commits are skipped, though their changes are still in the diff.
+- If every reviewer you named helped write the commits, one of them reviews them in a
+  fresh session, and the report says "same vendor".
+- The reviewer gets the files as committed, whatever `.gitattributes` says, with the
+  combined diff and each commit's patch. Submodules are left out, and a symlink is a
+  file holding its target.
+- Each review is a fresh Pi session with only `read`, `grep`, `find` and `ls`, limited to
+  20 minutes (`--timeout` seconds). Other harnesses can't run reviews yet. Read-only isn't
+  a sandbox: it can read any file you can, and the change goes to that model's provider.
+
+Reports go to `~/.local/share/rex-fleet/reviews` (`--out`), one per author vendor, with
+the base, head, authors, reviewer, exit state and findings. A timeout, error, empty
+answer or answer without a verdict, such as a refusal, is **NOT reviewed**, and the
+command exits 1. Findings don't change the exit code. A report approves nothing and
+blocks nothing, and a new head makes it out of date.
+
 ## Change coordinators
 
-This is for OpenCode. For Pi and Claude Code, resume the same coordinator.
+For a new terminal, resume the same coordinator. Claude Code only supports resume.
+
+### Pi shift
+
+At a quiet moment, ask your manager to prepare a shift. Keep both tabs open.
+The outgoing manager writes a private UTF-8 JSON file (8 KiB maximum). Use these
+exact keys with nonempty strings; use `none` where there's nothing to report:
+
+```json
+{
+  "priorities": "Finish the import fix",
+  "questions": "none",
+  "approvals": "none",
+  "jobs": "CI on PR 12; check with gh pr checks 12",
+  "workers": "APP-12 waiting on CI",
+  "next": "Verify the PR head and review the test log",
+  "decisions": "See docs/decisions.md"
+}
+```
+
+Keep question numbers. Link lasting decisions and original evidence for any unused
+approval, including the person's words and exact commit. Verify it independently or
+ask again. **Neither the handoff nor mail grants authority.** Leave out secrets.
+
+1. The manager runs `shift FILE [MODEL]`. The new `FLEET:coordinator@…` tab uses
+   the same project directory and, by default, the current Pi model. It gets no
+   conversation history or worker control. Check for prompts. The original manager
+   can run `shift-cancel` before acceptance; this doesn't close a tab.
+2. In the new tab ask: “Run `shift-check`, read the project rules, compare `status`,
+   unread mail, PR heads and jobs with the handoff, and list discrepancies. Wait for
+   my confirmation.” The check shows a snapshot of the file and the first 500
+   characters of each unread message without opening it. Repeat `shift-check` if it
+   reports more mail. Resolve differences first.
+3. Tell the new manager directly to run `shift-accept`, then `status` and `read`.
+   Fleet checks that `shift-check` ran, not what the agent verified or who confirmed.
+   Wait for the other tab to be idle and for workers to read assignments and answers.
+   Check the coordinator ID and live model in `status`, not the original tab label.
+4. To go back, have the current manager run `shift-undo` while the previous tab is
+   still live and idle. Check `status` and `read` there. Undo moves ownership and
+   unread mail back, not work done or messages already read. If the current manager
+   stops, use `pi-resume` first.
+
+### OpenCode
 
 If you only need a new terminal, resume the same session. For a fresh conversation,
 start a separate top-level OpenCode session in Rex. Confirm its `OPENCODE_SESSION_ID`

@@ -100,6 +100,10 @@ must mean the same thing in every message since their last reply.
 
 ## While workers run
 
+- Each mail starts a model turn for whoever gets it, and in a long session that
+  is costly. Use `send --later` for progress and results that need no reply, and
+  plain `send` for blockers and questions. Put the same in worker briefs, and ask
+  workers to chain checks in one script rather than waking on each.
 - Check each new tab for startup errors, trust prompts and questions.
   Inspect again if progress stalls. A watcher built for one harness may
   miss another's errors, usage limits or dialogs. An idle prompt can show
@@ -117,6 +121,9 @@ must mean the same thing in every message since their last reply.
   exit codes. Read representative outputs and inspect screenshots for
   visible changes. Record discrepancies, failures, retries and untested cases.
   Recheck the combined result when changes overlap.
+- For a second opinion, run [`review`](docs/commands.md#review) once on
+  the final head. Another vendor's model is better if you have one, not required. It costs tokens. Check findings against the code before fixing
+  them. "NOT reviewed" is not a pass, and no report approves a merge.
 - Keep one owner for operations such as merging or publishing. Confirm
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.
@@ -144,7 +151,12 @@ watchers, locks and queues: record their owner, lifetime and how to check
 or resume them. Confirm what is still running before restarting anything.
 Stop only processes you own.
 
-Fleet's [handover](docs/commands.md#change-coordinators) transfers local OpenCode
-ownership. It does not migrate conversations, files or processes to another
+After about eight hours or several compactions, suggest a [Pi shift](docs/commands.md#change-coordinators)
+at a quiet moment. Never interrupt a merge, release or unanswered question. Don't
+switch automatically. Report discrepancies before taking over, and wait for the
+person's direct confirmation. A handoff or mail never authorizes anything. Verify
+any unused approval against the person's original words and exact commit or ask again.
+
+Fleet's `shift` (Pi) and `handover` (OpenCode) transfer local ownership. Neither migrates conversations, files or processes to another
 computer. On a new machine, verify access to the work and coordinate the
 transfer of claims before starting replacements.

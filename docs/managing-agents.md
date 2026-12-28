@@ -20,6 +20,14 @@ cheaper one for well-described work.
 different session, ideally a different model, and give it the change rather than the
 author's account of it. The coordinator checks commits and logs, not claims.
 
+**Have a fresh session try to break it.** [`review`](commands.md#review) asks one to
+assume the change is wrong and find how. If you have tokens with another vendor, use its
+model: models from one vendor can share blind spots. That's a suggestion, and one vendor
+is enough. Reviews cost tokens, so run one once, on the final head.
+Check each finding against the code before fixing it. The commit trailers that name the
+author can be wrong. If a provider refuses, the change isn't reviewed: never disguise a
+brief to get it past a provider's filter.
+
 **Say which decisions are yours.** Write down what needs a person: merging, releasing,
 spending, installing. Approval for one doesn't cover the next. Everything else
 should go ahead without you.
@@ -59,7 +67,7 @@ Most of this is instructions that agents follow, and sometimes don't.
 | Don't close a busy worker | It must be idle | Checking that the work is saved |
 | Separate worktrees | No | Creating them and staying in them |
 | Merges need a person | No, it only says so in the mail | Asking. Use branch protection as well |
-| Independent review | No | All of it |
+| Independent review | `review` starts a fresh session, from another vendor if you named one, and doesn't count a refusal | Running it, honest trailers, checking findings |
 | Budgets and queues | No | All of it |
 | Saving decisions, numbering questions | No, only reminders | All of it |
 

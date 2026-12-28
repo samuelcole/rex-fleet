@@ -53,7 +53,7 @@ two, run two fleets.
 | Status | In daily use, and the most tested | The original version, less tested now | Experimental |
 | Mix model providers in one fleet | Yes | Yes | No, Claude models only |
 | Change a worker's model | `switch` | `switch` | `/model` in its tab |
-| Hand over to a new coordinator session | No, resume the same one | Yes | No, resume the same one |
+| Hand over to a new coordinator session | [Yes, with a shift](docs/commands.md#change-coordinators) | Yes | No, resume the same one |
 | Tried with | 1.12.0 | 2.6.7 | 2.1.358 |
 
 Fleet has only been tried on macOS, with Rex 1.0.1. Linux might work. Native

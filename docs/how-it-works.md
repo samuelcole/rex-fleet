@@ -18,6 +18,7 @@ running in the background except the sessions themselves.
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
 | `doctor.py` | The read-only setup check |
+| `review.py` | [Review](commands.md#review) |
 | `skills/rex-fleet` | Teaches an agent to find, start and run a fleet |
 
 ## State
@@ -26,6 +27,21 @@ Everything is in `~/.local/share/rex-fleet`: `fleet.sqlite3` for the `default` f
 and `fleets/NAME/` for the others. A fleet's folder also holds its Pi conversations.
 The database records sessions, their manager and tab, and all mail. New versions add
 tables without changing old ones.
+
+### Pi shifts
+
+A [shift](commands.md#change-coordinators) stores a private handoff snapshot and
+candidate session ID in the fleet database. A candidate isn't a worker. Acceptance
+and undo each use one SQLite write transaction for the shift record, coordinator ID
+and tab, every ticket's owner (even closed tickets), and every unread coordinator
+message. Send and read use the same lock. Mail IDs, senders and held deadlines stay
+intact. Opened mail stays with its reader. Notices are best effort after commit; a
+stale notice may arrive, especially on older extensions. Check `status` and `read`.
+
+Former managers keep their history but can't manage or message workers. Scripts
+that inherited their session ID can still `send coordinator` (including `--later`)
+to the current manager. Fleet can't distinguish a script from its parent. It doesn't
+move or stop jobs, revoke account access or prevent actions outside Fleet.
 
 ## Mail
 
@@ -46,6 +62,27 @@ at most, so a burst wakes it once. Mail that's already been read doesn't wake it
 Pi run stops or compacts before the model answers, the notice is sent again, so one can
 arrive twice. A queued notice doesn't prove that the agent saw it. `status` shows when mail
 was opened.
+
+A session can send mail to itself, so a background script it started can wake it. The
+notice and `read` say it's the session's own mail, not a person's words or an approval.
+
+### Held mail
+
+Every notice starts a model turn, which is costly in a long session. `send --later`
+stores the mail, readable at once, but holds its notice. The recipient gets it with its
+next run, or after 30 minutes if nothing else wakes it. `status` shows how much held
+mail is unread. Plain `send`, `assign` and `answer` are never held.
+
+- **Pi** adds it to a run that's already going, or to the next one. A reopened session
+  asks for its held mail again.
+- **Claude Code** adds it to the next prompt, including turns Claude Code starts itself
+  (`UserPromptSubmit`), or to the wake-up for other mail. A busy session doesn't get it
+  between steps. It's kept on disk while the session is closed. The time limit relies
+  on the same background hook, with the same 24-hour limit.
+- **OpenCode** can't hold mail, so `--later` delivers it normally and says so.
+
+Sessions opened before this version need reopening. Until then, Pi delivers `--later`
+mail normally, and Claude Code doesn't add it to your prompts.
 
 ## Trust
 
