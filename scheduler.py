@@ -24,13 +24,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS dispatch_ticket ON dispatch_queue(name)
 """
 
 
-def epoch():
+def epoch(*, recording_observation=False):
     if not fleet.is_pi(fleet.me) or fleet.myself() != "coordinator":
         raise SystemExit("Current Pi coordinator required")
     started, undone, pending = fleet.db.execute(
         "SELECT count(started),count(undone),count(*)-count(started) FROM shifts"
     ).fetchone()
-    if pending:
+    if pending and not recording_observation:
         raise SystemExit("Shift pending; dispatch stopped")
     return json.dumps([fleet.me, started, undone])
 
@@ -45,11 +45,6 @@ def roster():
 
 
 def sample(rows, monitor_epoch=None):
-    watched = {
-        j["sid"]: j
-        for j in tasks().values()
-        if j["epoch"] == monitor_epoch and j["state"] in ("ready", "running", "blocked")
-    }
     result = {}
     for name, sid, block, manager in rows:
         if (
@@ -72,14 +67,21 @@ def sample(rows, monitor_epoch=None):
             )
         ):
             raise ValueError(f"Unknown status or provider: {name}")
-        job = watched.get(sid)
-        if job and job["model"] != status["model"]:
-            # Persist immediately: another probe can fail, or a subsequent
-            # sample may again omit the contradicting live model.
+        if monitor_epoch is not None:
+            # Look up reservations after each probe, including newly queued
+            # work. A pending shift can be cancelled, so commit a mismatch
+            # before stopping. This exception never permits dispatch.
             with fleet.ownership_lock():
-                if epoch() != monitor_epoch:
+                if epoch(recording_observation=True) != monitor_epoch:
                     raise SystemExit("Coordinator changed")
-                fleet.invalidate_dispatch(job["id"])
+                for job in fleet.db.execute(
+                    """SELECT id FROM dispatch_queue WHERE sid=? AND epoch=?
+                       AND state IN ('ready','running','blocked') AND model<>?""",
+                    (sid, monitor_epoch, status["model"]),
+                ).fetchall():
+                    fleet.invalidate_dispatch(job["id"])
+            if epoch() != monitor_epoch:
+                raise SystemExit("Coordinator changed")
         result[name] = (sid, block, status["model"], status["idle"])
     return result
 

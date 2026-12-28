@@ -158,6 +158,47 @@ class Dispatch(unittest.TestCase):
         ):
             fleet.read(1)
 
+    def test_pending_shift_cancellation_cannot_erase_drift(self):
+        status = self.configured_native()
+        self.add("other")
+
+        def during_probe(sid):
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute(
+                    "INSERT INTO shifts(successor,predecessor,block,handoff) VALUES('pi_next','pi_main','n','{}')"
+                )
+            return {"idle": True, "model": "claude-code/sonnet"}
+
+        status.side_effect = during_probe
+        with self.assertRaisesRegex(SystemExit, "Shift pending"):
+            self.step()
+        with self.db:
+            self.db.execute("DELETE FROM shifts WHERE started IS NULL")
+        status.side_effect = None
+        self.assertFalse(self.step())
+        self.assertEqual(q.tasks()[1]["state"], "reconcile")
+
+    def test_add_during_earlier_probe_is_covered_by_later_observation(self):
+        status = self.configured_native()
+
+        def during_probe(sid, action):
+            if sid == "pi_a":
+                with (
+                    closing(sqlite3.connect(self.path)) as db,
+                    patch.object(fleet, "db", db),
+                ):
+                    db.row_factory = sqlite3.Row
+                    self.add("other")
+                status.return_value["model"] = "claude-code/sonnet"
+            return self.live[sid]
+
+        self.call.side_effect = during_probe
+        self.assertFalse(self.step())
+        self.call.side_effect = lambda sid, action: self.live[sid]
+        status.return_value["model"] = None
+        self.assertFalse(self.step())
+        self.assertEqual(q.tasks()[1]["state"], "reconcile")
+
     def test_default_pause_dry_run_and_coordinator_budget(self):
         self.add()
         self.assertEqual(self.step(), [])
