@@ -681,7 +681,18 @@ def scheduled_status(sid):
     if is_pi(sid):
         return pi_call(sid, "status")
     if is_claude(sid) and "native_status" in globals():
-        return globals()["native_status"](sid)
+        status = globals()["native_status"](sid)
+        if status["model"] is not None:
+            return status
+        # Only a successful session and Rex process match reaches here. Keep
+        # the evidence source in the reservation so a change requires review.
+        row = db.execute(
+            "SELECT model FROM claude_sessions WHERE sid=?", (sid,)
+        ).fetchone()
+        if not row or not row[0]:
+            return status
+        claude_model(row[0])
+        return {**status, "model": f"claude-code/{row[0]} (configured; unverified)"}
     raise ValueError("No scheduling adapter for this harness")
 
 
@@ -1031,6 +1042,7 @@ def read(number=None):
                         or scheduled_status(me).get("model") != job["model"]
                     ):
                         raise SystemExit("Scheduled assignment changed; contact coordinator")
+                    envelope["scheduled_model"] = job["model"]
             envelope["ticket"] = ticket["name"]
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",

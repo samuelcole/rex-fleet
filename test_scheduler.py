@@ -94,7 +94,7 @@ class Dispatch(unittest.TestCase):
             forget.assert_called_once_with(self.path.parent, "claude_native", 1)
         self.assertEqual(self.step(), ["claude_native", "pi_a"])
 
-    def test_native_without_live_model_counts_but_cannot_receive_job(self):
+    def test_native_without_any_model_counts_but_cannot_receive_job(self):
         status = self.native()
         status.return_value = {"idle": False, "model": None}
         self.limit(1, "claude-code")
@@ -104,6 +104,53 @@ class Dispatch(unittest.TestCase):
         self.assertFalse(self.step())
         status.return_value["idle"] = True
         self.assertEqual(self.step(), ["pi_a"])
+
+    def configured_native(self):
+        status = self.native()
+        status.return_value = {"idle": True, "model": None}
+        with self.db:
+            self.db.execute(
+                "INSERT INTO claude_sessions VALUES('claude_native','/fixture','opus')"
+            )
+        self.limit(1, "claude-code")
+        return status
+
+    def test_configured_native_flagged_at_reservation_and_read(self):
+        self.configured_native()
+        self.add("other")
+        self.add("build")
+        self.assertIn("unverified", q.tasks()[1]["model"])
+        self.live["pi_a"]["idle"] = False
+        self.assertFalse(self.step())
+        self.live["pi_a"]["idle"] = True
+        self.assertEqual(self.step(), ["claude_native"])
+        with (
+            patch.object(fleet, "me", "claude_native"),
+            patch("claude_bridge.forget"),
+            patch.object(fleet, "state", self.path.parent, create=True),
+        ):
+            fleet.read(1)
+        self.assertIn("unverified", str(self.output.call_args))
+        self.assertEqual(self.step(), ["claude_native"])
+
+    def test_configured_native_never_overrides_probe_or_drift(self):
+        status = self.configured_native()
+        self.add("other")
+        status.side_effect = ValueError("wrong process")
+        with self.assertRaises(ValueError):
+            self.step()
+        status.side_effect = None
+        status.return_value["model"] = "claude-code/sonnet"
+        self.assertFalse(self.step())
+        status.return_value["model"] = None
+        self.step()
+        with self.db:
+            self.db.execute("UPDATE claude_sessions SET model='sonnet'")
+        with (
+            patch.object(fleet, "me", "claude_native"),
+            self.assertRaisesRegex(SystemExit, "Scheduled assignment"),
+        ):
+            fleet.read(1)
 
     def test_default_pause_dry_run_and_coordinator_budget(self):
         self.add()

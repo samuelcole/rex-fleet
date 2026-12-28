@@ -55,8 +55,7 @@ def sample(rows):
             raise ValueError(f"Cannot account for {name}; verify its attachment")
         status = fleet.scheduled_status(sid)
         if fleet.is_claude(sid) and status.get("model") is None:
-            # We know the pool, but do not authorize dispatch based on a
-            # launch setting when the live model cannot be confirmed.
+            # Neither live nor configured model available. Count capacity only.
             status = {**status, "model": "claude-code/"}
         if (
             not isinstance(status, dict)
@@ -240,7 +239,7 @@ def step(expected, send):
         if not job:
             return
         if not send:
-            print("Would dispatch", job["id"], job["name"])
+            print("Would dispatch", job["id"], job["name"], job["model"])
             return
         # One durable assignment and reservation. A lost notification must not
         # enqueue another copy, even if two scheduler processes are active.
@@ -259,7 +258,7 @@ def step(expected, send):
             "UPDATE dispatch_queue SET state='running',mail=? WHERE id=?",
             (number, job["id"]),
         )
-    print("Reserved", job["id"], job["name"], "mail", number, flush=True)
+    print("Reserved", job["id"], job["name"], job["model"], "mail", number, flush=True)
     with fleet.ownership_lock():
         if epoch() != expected:
             raise SystemExit("Handoff after reservation; reconcile stored mail")
