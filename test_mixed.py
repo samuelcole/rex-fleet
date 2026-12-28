@@ -129,6 +129,23 @@ class Mixed(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     fleet.native_status(sid)
 
+    def test_malformed_live_model_is_not_missing_metadata(self):
+        sid = self.spawn()
+        for model in ("", " ", 1, {}):
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                self.cmd.side_effect = [
+                    [
+                        {
+                            "sessionId": sid[7:],
+                            "pid": 10,
+                            "status": "idle",
+                            "model": model,
+                        }
+                    ],
+                    {"child": {"pid": 10}},
+                ]
+                fleet.native_status(sid)
+
     def test_live_identity_not_tab_label_or_launch_model(self):
         sid = self.spawn()
         item = {"sessionId": sid[7:], "pid": 101, "status": "idle", "model": "sonnet"}

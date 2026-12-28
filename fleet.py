@@ -219,9 +219,11 @@ def native_status(sid):
     if not session.get("status"):
         raise ValueError("Missing Claude Code status")
     model_name = session.get("model")
+    if model_name is not None and (not isinstance(model_name, str) or not model_name.strip()):
+        raise ValueError("Malformed Claude Code model information")
     return {
         "idle": session["status"] == "idle",
-        "model": "claude-code/" + model_name if isinstance(model_name, str) and model_name else None,
+        "model": "claude-code/" + model_name if model_name else None,
     }
 
 
