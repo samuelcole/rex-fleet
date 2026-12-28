@@ -58,6 +58,24 @@ class Checks(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(sorted(r['code'] for r in records), [0, 0, 73])
 
+    def test_invalid_load(self):
+        with self.assertRaisesRegex(ValueError, 'max_load'):
+            overnight.parse(dict(last_start='2030-01-01T01:00+00:00',
+                                 stop='2030-01-01T02:00+00:00', max_load=False))
+
+    def test_pressure_yields_ticket(self):
+        queued = []
+
+        def load():
+            queued.append(bool(list(self.root.rglob('*.wait'))))
+            return (0 if len(queued) == 1 else 2, 0, 0)
+
+        with patch.object(overnight.os, 'getloadavg', side_effect=load), \
+             patch.object(overnight.time, 'sleep'), contextlib.redirect_stderr(io.StringIO()):
+            overnight.run(self.root, ([(0, [job('pass')])], float('inf'), float('inf'), 1),
+                          lambda: len(queued) >= 3)
+        self.assertEqual(queued, [False, True, False])
+
     def test_pressure_and_cutoff(self):
         with patch.object(overnight.os, 'getloadavg', return_value=(2, 0, 0)):
             result, records = self.execute([(0, [job('pass')])], cap=1, window=.2)

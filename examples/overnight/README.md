@@ -34,13 +34,15 @@ python3 -B -m unittest
   empty lock files persist. The next waiter removes abandoned tickets.
 - Optionally set top-level `max_load` to a number to defer admission while
   the host's one-minute load average exceeds it. This is not a CPU percentage.
+  Deferred jobs give up their queue position until eligible again.
 - At `last_start` queued work is skipped. At `stop`, SIGINT or SIGTERM the
   runner kills its still-running command groups (SIGKILL). Checks poll roughly
   every 100 ms, not in real time. Use only trusted foreground commands that
   wait for their children and don't change process groups. Detached processes
   and abrupt runner death are outside this example's cleanup guarantees.
 - Commands inherit cwd and environment, read EOF on stdin and send both
-  output streams to stdout. No shell expansion. JSON lines on stderr include
+  output streams to stdout. No shell expansion. At the end, the runner writes
+  JSON lines to stderr in completion order. Each includes
   zero-based track, argv (keep secrets out), status and the subprocess code
   (negative signal number, null if not started). Runner exit: 0 for all
   successful, 1 for failed or skipped work, 2 for plan or setup errors.

@@ -25,7 +25,7 @@ def parse(plan):
     if stop < last:
         raise ValueError('stop must not precede last_start')
     cap = plan.get('max_load')
-    if cap is not None and (not math.isfinite(cap) or cap < 0):
+    if cap is not None and (type(cap) not in (int, float) or not math.isfinite(cap) or cap < 0):
         raise ValueError('max_load must be a nonnegative number')
     tracks = []
     for track in plan['tracks']:
@@ -124,7 +124,7 @@ def run(root, schedule, cancelled):
     tracks, last, stop, cap = schedule
     pending = dict(enumerate(tracks))
     turns, running = {}, {}
-    failed = False
+    results = []
     try:
         while pending:
             for index, (start, jobs) in list(pending.items()):
@@ -144,10 +144,12 @@ def run(root, schedule, cancelled):
                 elif time.time() < start:
                     continue
                 else:
+                    if cap is not None and os.getloadavg()[0] > cap:
+                        if index in turns:
+                            turns.pop(index).close()  # yield to eligible runners
+                        continue
                     if index not in turns:
                         turns[index] = Turn(root, job)
-                    if cap is not None and os.getloadavg()[0] > cap:
-                        continue
                     if not turns[index].advance():
                         continue
                     if cancelled() or time.time() >= last:
@@ -163,9 +165,7 @@ def run(root, schedule, cancelled):
                             status = f'launch error: {exc}'
                 if index in turns:
                     turns.pop(index).close()
-                failed |= code != 0
-                print(json.dumps(dict(track=index, argv=job['argv'], status=status, code=code)),
-                      file=sys.stderr, flush=True)
+                results.append(dict(track=index, argv=job['argv'], status=status, code=code))
                 if len(jobs) == 1:
                     del pending[index]
                 else:
@@ -177,7 +177,10 @@ def run(root, schedule, cancelled):
             kill(proc)
         for turn in turns.values():
             turn.close()
-    return int(failed)
+    # A slow results pipe must not delay stopping a running group.
+    for record in results:
+        print(json.dumps(record), file=sys.stderr)
+    return int(any(record['code'] != 0 for record in results))
 
 
 def main():
