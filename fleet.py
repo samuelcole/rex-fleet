@@ -176,20 +176,12 @@ def pi_new(name, ref, directory, manager):
     db.execute("INSERT INTO pi_sessions VALUES(?,?,?)", (sid, str(directory), ref))
 
 
-def claude_new(name, ref, directory, manager):
-    if not shutil.which("claude"):
-        raise SystemExit("Claude Code is not on PATH")
-    claude_model(ref)
-    sid = "claude_" + str(uuid.uuid4())
-    db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
-    db.execute("INSERT INTO claude_sessions VALUES(?,?,?)", (sid, str(directory), ref))
-
-
 def native_status(sid):
     """Match the Claude session to the live process in its recorded Rex tab."""
     row = db.execute("SELECT block FROM workers WHERE sid=?", (sid,)).fetchone()
     if not is_claude(sid) or not row or not row["block"]:
         raise ValueError("Expected an attached Claude Code session")
+
     def probe(*args):
         try:
             return cmd(*args)
@@ -225,6 +217,15 @@ def native_status(sid):
         "idle": session["status"] == "idle",
         "model": "claude-code/" + model_name if model_name else None,
     }
+
+
+def claude_new(name, ref, directory, manager):
+    if not shutil.which("claude"):
+        raise SystemExit("Claude Code is not on PATH")
+    claude_model(ref)
+    sid = "claude_" + str(uuid.uuid4())
+    db.execute("INSERT INTO workers VALUES(?,?,?,NULL)", (name, sid, manager))
+    db.execute("INSERT INTO claude_sessions VALUES(?,?,?)", (sid, str(directory), ref))
 
 
 def claude_record(row):
