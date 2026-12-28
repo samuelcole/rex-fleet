@@ -43,8 +43,20 @@ def github(endpoint, query):
 
 
 def inventory(repo):
+    found, pages = scan(repo, "desc")
+    # Offset pagination can skip a PR when an earlier page shrinks. Compare
+    # from the other end, including when the first page is exactly full.
+    if pages > 1 or len(found) >= 100:
+        again, _ = scan(repo, "asc")
+        if found != again:
+            raise ValueError("Changing pull request list; retry")
+    return found
+
+
+def scan(repo, direction):
     pages = github(
-        f"repos/{repo}/pulls?state=open&per_page=100", "map({number,draft})|@json"
+        f"repos/{repo}/pulls?state=open&per_page=100&sort=created&direction={direction}",
+        "map({number,draft})|@json",
     )
     if not pages:
         raise ValueError("No GitHub response")
@@ -63,7 +75,7 @@ def inventory(repo):
             ):
                 raise ValueError("Invalid or changing pull request list; retry")
             found[item["number"]] = item["draft"]
-    return found
+    return found, len(pages)
 
 
 def manager(f):
@@ -79,19 +91,15 @@ def live(f, row):
         if f.is_pi(sid):
             reply = f.pi_call(sid, "status")
             return isinstance(reply, dict) and isinstance(reply.get("idle"), bool)
+        # OpenCode's session API doesn't bind a session to a running tab.
+        if not f.is_claude(sid):
+            return False
         child = f.cmd("rex", "block", "call", "-b", row["block"], "process")["child"]
         if not child or not child.get("pid"):
             return False
-        if f.is_claude(sid):
-            return any(
-                item.get("sessionId") == sid[7:] and item.get("pid") == child["pid"]
-                for item in f.cmd("claude", "agents", "--json")
-            )
-        session = f.api("/" + sid)
-        return (
-            child.get("name") == "opencode"
-            and session.get("id") == sid
-            and session.get("time", {}).get("archived") is None
+        return any(
+            item.get("sessionId") == sid[7:] and item.get("pid") == child["pid"]
+            for item in f.cmd("claude", "agents", "--json")
         )
     except (
         OSError,
@@ -114,9 +122,30 @@ def track(f, repos):
     print("Run pr-check and use pr-own for each uncovered PR, including drafts.")
 
 
+def tracked(f):
+    return tuple(r[0] for r in f.db.execute("SELECT repo FROM pr_repos ORDER BY repo"))
+
+
 def own(f, name, refs):
     manager(f)
     row = f.worker(name)
+    if not (f.is_pi(row["sid"]) or f.is_claude(row["sid"])):
+        raise SystemExit(
+            "Cannot verify OpenCode session identity; use a Pi or Claude Code owner"
+        )
+    assignments = [reference(ref) for ref in refs]
+    repos = tracked(f)
+    for repo, number in assignments:
+        if repo not in repos:
+            raise SystemExit(f"Run pr-track {repo} first")
+        try:
+            state = github(f"repos/{repo}/pulls/{number}", ".state")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            state = None
+        if state != ["open"]:
+            raise SystemExit(
+                f"Cannot verify {repo}#{number} is open; check the PR and gh access"
+            )
     if not live(f, row):
         raise SystemExit(
             "Cannot verify an open session; check status or attach it first"
@@ -125,12 +154,7 @@ def own(f, name, refs):
         manager(f)
         if tuple(row) != tuple(f.worker(name)):
             raise SystemExit("Session changed; retry")
-        for ref in refs:
-            repo, number = reference(ref)
-            if not f.db.execute(
-                "SELECT 1 FROM pr_repos WHERE repo=?", (repo,)
-            ).fetchone():
-                raise SystemExit(f"Run pr-track {repo} first")
+        for repo, number in assignments:
             # Handover changes responsibility, not the worker's open-PR history.
             f.db.execute(
                 "INSERT OR IGNORE INTO pr_work VALUES(?,?,?)",
@@ -179,7 +203,7 @@ def guard(f, name):
 
 def inspect(f):
     manager(f)
-    repos = [r[0] for r in f.db.execute("SELECT repo FROM pr_repos ORDER BY repo")]
+    repos = tracked(f)
     if not repos:
         raise SystemExit("Run pr-track OWNER/REPO first")
     problems, report, statuses = [], [], {}

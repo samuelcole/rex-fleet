@@ -110,10 +110,19 @@ python3 fleet.py --fleet demo pr-watch
 
 `pr-check` reads every page of open PRs, including drafts. It exits nonzero
 for missing owners, detached or unresponsive sessions, or an incomplete GitHub
-read. Idle is fine. An empty database is not a clean check. `pr-own` records
-or transfers responsibility locally; follow it with `pr-check` to catch typos.
-It doesn't send a brief or grant approval. Use `coordinator` for work the
-manager owns directly. That role follows handover; worker links pin the session ID.
+read. For a full page or multiple pages it reads again in reverse order and
+requires the same PRs and draft states. This can catch PRs skipped as pages
+shift, but GitHub doesn't provide an atomic snapshot. Retry after changes.
+Idle is fine. An empty database is not a clean check. `pr-own` verifies every
+PR in the batch is open before recording or transferring responsibility locally.
+Follow it with `pr-check`. It doesn't send a brief or grant approval.
+
+Only Pi and Claude Code sessions can own PRs. This includes `coordinator` for
+work the manager owns directly. That role follows handover; worker links pin
+the session ID. Fleet can't tell which session an OpenCode tab is showing:
+an unarchived session can outlive a tab switch. OpenCode coordinators and
+workers therefore cannot satisfy coverage. In an OpenCode-only fleet, don't
+enable tracking expecting to close workers while PRs are open.
 
 `pr-watch` is a foreground loop, not a service. It checks immediately and then
 five minutes after each pass. It mails the coordinator when the set of gaps

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
 import sqlite3
 import subprocess
 import unittest
@@ -36,6 +37,9 @@ class PullTests(unittest.TestCase):
                 '[{"number":2,"draft":false}]',
             ],
         ).start()
+        self.gh.side_effect = lambda endpoint, query: (
+            ["open"] if query == ".state" else self.gh.return_value
+        )
         patch("builtins.print").start()
         pulls.track(fleet, ["A/B"])
 
@@ -67,6 +71,7 @@ class PullTests(unittest.TestCase):
             pulls.check(fleet)
         fleet.me = "pi_new"
         pulls.check(fleet)
+        self.gh.side_effect = None
         self.gh.return_value = ["open"]
         with self.assertRaises(SystemExit):
             pulls.release(fleet, "a/b#1")
@@ -144,6 +149,44 @@ class PullTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "pre-closed"):
             fleet.manage("close", "app-1")
 
+    def test_unknown_or_closed_pr_does_not_pin_worker(self):
+        for result in [["closed"], [], subprocess.CalledProcessError(1, ["gh"])]:
+            self.gh.side_effect = [["open"], result]
+            with self.assertRaisesRegex(SystemExit, "a/b#999"):
+                pulls.own(fleet, "app-1", ["a/b#1", "a/b#999"])
+            pulls.guard(fleet, "app-1")
+            self.assertFalse(fleet.db.execute("SELECT 1 FROM pr_owners").fetchone())
+
+    def test_track_during_close_requires_new_check(self):
+        with patch.object(fleet, "me", "pi_one"):
+            fleet.pre_closed()
+
+        def fetch(*args):
+            pulls.track(fleet, ["a/c"])
+            return ["[]"]
+
+        self.gh.side_effect = fetch
+        with patch.object(fleet, "cmd", return_value={"child": None}):
+            with self.assertRaisesRegex(SystemExit, "retry"):
+                fleet.manage("close", "app-1")
+        self.pi.assert_not_called()
+
+    def test_page_shift_cannot_hide_oldest_pr(self):
+        items = [{"number": n, "draft": False} for n in range(101, 0, -1)]
+        pulls.own(fleet, "coordinator", [f"a/b#{n}" for n in range(2, 102)])
+        self.gh.side_effect = [[json.dumps(items[:100]), "[]"], [json.dumps(items[1:])]]
+        with self.assertRaisesRegex(SystemExit, "coverage incomplete"):
+            pulls.check(fleet)
+
+    def test_opencode_coordinator_without_block_gets_explicit_limit(self):
+        with fleet.db:
+            fleet.db.execute(
+                "UPDATE workers SET sid='ses_mgr',block=NULL WHERE name='coordinator'"
+            )
+        fleet.me = "ses_mgr"
+        with self.assertRaisesRegex(SystemExit, "OpenCode"):
+            pulls.own(fleet, "coordinator", ["a/b#1"])
+
     def test_other_clients(self):
         with patch.object(fleet, "cmd") as cmd, patch.object(fleet, "api") as api:
             cmd.side_effect = [
@@ -153,7 +196,10 @@ class PullTests(unittest.TestCase):
             ]
             api.return_value = {"id": "ses_three"}
             pulls.own(fleet, "app-2", ["a/b#1"])
-            pulls.own(fleet, "app-3", ["a/b#2"])
+            # A tab can switch sessions without archiving the original one.
+            with self.assertRaisesRegex(SystemExit, "OpenCode"):
+                pulls.own(fleet, "app-3", ["a/b#2"])
+            self.assertFalse(pulls.live(fleet, fleet.worker("app-3")))
             cmd.side_effect = [
                 {"child": {"pid": 40}},
                 [{"sessionId": "two", "pid": 42}],

@@ -701,9 +701,13 @@ def pre_closed():
 
 def manage(action, name, ref=None):
     # GitHub I/O outside the write lock. Recheck local guards inside.
-    if action == 'close' and db.execute('SELECT 1 FROM pr_repos').fetchone():
-        pulls.check(sys.modules[__name__])
+    if action == "close":
+        repos = pulls.tracked(sys.modules[__name__])
+        if repos:
+            pulls.check(sys.modules[__name__])
     with ownership_lock():
+        if action == "close" and repos != pulls.tracked(sys.modules[__name__]):
+            raise SystemExit("Tracked repositories changed during close; retry")
         manage_locked(action, name, ref)
 
 
