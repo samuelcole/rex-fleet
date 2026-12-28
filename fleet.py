@@ -190,15 +190,24 @@ def native_status(sid):
     row = db.execute("SELECT block FROM workers WHERE sid=?", (sid,)).fetchone()
     if not is_claude(sid) or not row or not row["block"]:
         raise ValueError("Expected an attached Claude Code session")
-    matches = [
-        item for item in cmd("claude", "agents", "--json")
-        if item.get("sessionId") == sid[7:]
-    ]
+    def probe(*args):
+        try:
+            return cmd(*args)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"{args[0]} status probe unavailable") from exc
+
+    sessions = probe("claude", "agents", "--json")
+    if not isinstance(sessions, list) or not all(isinstance(s, dict) for s in sessions):
+        raise ValueError("Invalid Claude Code session list")
+    matches = [item for item in sessions if item.get("sessionId") == sid[7:]]
+    if not matches:
+        raise ConnectionRefusedError("Claude Code session is offline")
     if len(matches) != 1 or not matches[0].get("pid"):
         raise ValueError("Cannot identify Claude Code process")
     session = matches[0]
-    child = cmd("rex", "block", "call", "-b", row["block"], "process").get("child")
-    if not child or child.get("pid") != session["pid"]:
+    process = probe("rex", "block", "call", "-b", row["block"], "process")
+    child = process.get("child") if isinstance(process, dict) else None
+    if not isinstance(child, dict) or child.get("pid") != session["pid"]:
         raise ValueError("Claude Code process does not match the Rex pane")
     if not session.get("status"):
         raise ValueError("Missing Claude Code status")

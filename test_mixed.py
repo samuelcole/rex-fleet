@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,25 @@ class Mixed(unittest.TestCase):
             fleet.spawn("app-1", "vendor/model", ".", harness="claude")
         self.cmd.assert_not_called()
         self.assertEqual(len(self.db.execute("SELECT * FROM workers").fetchall()), 1)
+
+    def test_missing_session_is_offline_not_probe_failure(self):
+        sid = self.spawn()
+        self.cmd.side_effect = [[]]
+        with self.assertRaises(ConnectionRefusedError):
+            fleet.native_status(sid)
+
+    def test_probe_failures_are_unknown_at_either_step(self):
+        sid = self.spawn()
+        session = {"sessionId": sid[7:], "pid": 12, "status": "idle"}
+        for failure in (
+            FileNotFoundError(),
+            subprocess.TimeoutExpired("probe", 1),
+            subprocess.CalledProcessError(1, "probe"),
+        ):
+            for probe in ([failure], [[session], failure]):
+                self.cmd.side_effect = probe
+                with self.assertRaises(ValueError):
+                    fleet.native_status(sid)
 
     def test_live_identity_not_tab_label_or_launch_model(self):
         sid = self.spawn()
