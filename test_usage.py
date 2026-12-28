@@ -30,6 +30,19 @@ class UsageTests(unittest.TestCase):
             rows, _ = summarize([(1, root)], instant('1970-01-01T00:00:02+00:00'))
             self.assertEqual(rows[1]['input'], 9)
 
+    def test_bad_update_does_not_erase_valid_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / 'archive.jsonl'
+            archive.mkdir()
+            (archive / 'worker.jsonl').write_text('\n'.join(json.dumps({
+                'type': 'assistant', 'timestamp': 1000,
+                'message': {'id': 'same', 'usage': {'input_tokens': value}}
+            }) for value in (100, None, False, '', [])))
+            rows, skipped = summarize([(1, root)], None)
+            self.assertEqual(rows[1]['input'], 100)
+            self.assertEqual(skipped, 4)
+
     def test_pace_is_from_readings_not_tokens(self):
         self.assertEqual(pace(20, 40, 4, 12), (5, 5, 100))
         self.assertEqual(pace(0, 20, 2, 12)[2], 140)

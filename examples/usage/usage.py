@@ -29,7 +29,7 @@ def summarize(paths, since):
     for group, path in paths:
         for file in sorted(path.rglob('*.jsonl')) if path.is_dir() else [path]:
             file = file.resolve()
-            if file in files:
+            if file in files or file.is_dir():
                 continue
             files.add(file)
             with file.open(encoding='utf-8', errors='replace') as stream:
@@ -46,7 +46,7 @@ def summarize(paths, since):
                         keys = CLAUDE if native else PI
                         if not isinstance(usage, dict) or not any(k in usage for k in keys):
                             raise ValueError
-                        counts = tuple(usage.get(k, 0) or 0 for k in keys)
+                        counts = tuple(usage.get(k, 0) for k in keys)
                         if not all(type(v) is int and v >= 0 for v in counts):
                             raise ValueError
                         stamp = instant(entry.get('timestamp'))
