@@ -185,6 +185,30 @@ def claude_new(name, ref, directory, manager):
     db.execute("INSERT INTO claude_sessions VALUES(?,?,?)", (sid, str(directory), ref))
 
 
+def native_status(sid):
+    """Match the Claude session to the live process in its recorded Rex tab."""
+    row = db.execute("SELECT block FROM workers WHERE sid=?", (sid,)).fetchone()
+    if not is_claude(sid) or not row or not row["block"]:
+        raise ValueError("Expected an attached Claude Code session")
+    matches = [
+        item for item in cmd("claude", "agents", "--json")
+        if item.get("sessionId") == sid[7:]
+    ]
+    if len(matches) != 1 or not matches[0].get("pid"):
+        raise ValueError("Cannot identify Claude Code process")
+    session = matches[0]
+    child = cmd("rex", "block", "call", "-b", row["block"], "process").get("child")
+    if not child or child.get("pid") != session["pid"]:
+        raise ValueError("Claude Code process does not match the Rex pane")
+    if not session.get("status"):
+        raise ValueError("Missing Claude Code status")
+    model_name = session.get("model")
+    return {
+        "idle": session["status"] == "idle",
+        "model": "claude-code/" + model_name if isinstance(model_name, str) and model_name else None,
+    }
+
+
 def claude_record(row):
     from claude_bridge import launch
 

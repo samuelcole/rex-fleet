@@ -45,8 +45,8 @@ makes no model calls. The sessions it opens do, and that can cost money.
 ## What works with what
 
 You need **[Rex](https://www.superlogical.com/rex/docs/installation)**, **Python
-3.10+** and **one** of these. Every session in a fleet uses the same one. To use
-two, run two fleets.
+3.10+** and at least one of these. Pi and Claude Code can [share a fleet](docs/commands.md#worker-harnesses).
+OpenCode runs in its own fleet.
 
 | | OpenCode | Pi | Claude Code |
 | --- | --- | --- | --- |

@@ -22,7 +22,7 @@ shows the ID.
 | Command | Effect |
 | --- | --- |
 | `register coordinator` | Make the current OpenCode session the coordinator. |
-| `spawn TICKET MODEL DIRECTORY` | Open a worker's tab. The directory must exist. |
+| `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
@@ -59,6 +59,12 @@ not inherit a tab's environment. Fleets share your account and machine, so coord
 worktrees, claims and builds between them yourself.
 
 ## Delegating a ticket
+
+### Worker harnesses
+
+Pi and Claude Code coordinators can choose either local harness. Install and configure both first. Use `spawn app-1 opus /path/to/worktree --harness claude` for interactive Claude Code, or `spawn app-2 provider/model /another/worktree --harness pi` for Pi. Commands are arguments to `fleet.py --fleet NAME`. The worker receives mail and replies through its own harness. Never type into its tab.
+
+By default a worker uses the coordinator's harness, with one exception: a Pi coordinator's `claude-code/MODEL` now launches native Claude Code with `--model MODEL`. Use `--harness pi` to keep that provider in Pi. An unavailable harness is an error, not a fallback. Attach resumes the original session; no history is moved. Changing a Pi model doesn't change harness. OpenCode stays separate. Independent `review` still uses Pi.
 
 Give each coding worker an existing Git worktree of its own. After `spawn`, use
 `assign` for the brief and `send` for everything else. Every mail starts a model turn,
