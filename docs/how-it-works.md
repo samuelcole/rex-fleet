@@ -18,7 +18,7 @@ running in the background except the sessions themselves.
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
 | `doctor.py` | The read-only setup check |
-| `review.py` | [Cross-vendor review](commands.md#cross-vendor-review) |
+| `review.py` | [Review](commands.md#review) |
 | `skills/rex-fleet` | Teaches an agent to find, start and run a fleet |
 
 ## State
