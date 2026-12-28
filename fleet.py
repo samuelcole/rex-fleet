@@ -625,7 +625,7 @@ def rex_block():
     return os.environ["REX_BLOCK"]
 
 
-def spawn(name, ref, directory):
+def spawn(name, ref, directory, harness=None):
     name = name.lower()
     if not re.fullmatch("[a-z][a-z0-9]{0,15}-[1-9][0-9]{0,10}", name):
         raise SystemExit("Use a ticket ID such as APP-123. Any letters will do")
@@ -633,17 +633,26 @@ def spawn(name, ref, directory):
     if not Path(directory).is_dir():
         raise SystemExit(f"No such directory: {directory}")
     path = Path(directory).resolve()
-    if not is_claude(me):
+    home = "claude" if is_claude(me) else "pi" if is_pi(me) else "opencode"
+    if harness is None and home == "pi" and ref.startswith("claude-code/"):
+        harness, ref = "claude", ref.removeprefix("claude-code/")
+    elif harness is None:
+        harness = home
+    elif home == "opencode" or harness not in ("pi", "claude"):
+        raise SystemExit("Choose pi or claude from a Pi or Claude Code coordinator")
+    if harness == "claude":
+        claude_model(ref)
+    else:
         model(ref)
-        check_model("pi" if is_pi(me) else "opencode", ref, path)
+        check_model(harness, ref, path)
     with ownership_lock():
         if myself() != "coordinator":
             raise SystemExit("Only the coordinator creates ticket sessions")
         if db.execute("SELECT 1 FROM workers WHERE name=?", (name,)).fetchone():
             raise SystemExit("Ticket already registered; use attach if detached")
-        if is_claude(me):
+        if harness == "claude":
             claude_new(name, ref, path, me)
-        elif is_pi(me):
+        elif harness == "pi":
             pi_new(name, ref, path, me)
         else:
             session = api(
@@ -1179,7 +1188,7 @@ for action, fields, fn, about in [
         "make this OpenCode session the manager",
     ),
     ("handover", "session_id", handover, "give the fleet to another OpenCode session"),
-    ("spawn", "name model directory", spawn, "open a worker's tab for a ticket"),
+    ("spawn", "name model directory harness", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
     (
@@ -1208,6 +1217,12 @@ for action, fields, fn, about in [
             about = "always coordinator"
         elif field == "name" and action == "send":
             about = "ticket ID, or coordinator"
+        if field == "harness":
+            sub.add_argument(
+                "--harness", choices=("pi", "claude"),
+                help="default: same as coordinator, except Pi's claude-code/MODEL starts native Claude Code",
+            )
+            continue
         if field == "later":
             sub.add_argument(
                 "--later",
