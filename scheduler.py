@@ -39,7 +39,7 @@ def roster():
     return [
         tuple(r)
         for r in fleet.db.execute(
-            'SELECT name,sid,block,manager FROM workers WHERE block IS NOT NULL OR name="coordinator" ORDER BY name'
+            "SELECT name,sid,block,manager FROM workers WHERE block IS NOT NULL OR name='coordinator' ORDER BY name"
         )
     ]
 
