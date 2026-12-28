@@ -132,8 +132,11 @@ must mean the same thing in every message since their last reply.
 
 Track every GitHub repository the fleet works in with `pr-track`. Run
 [`pr-check`](docs/commands.md#pull-request-ownership) at startup and handoff;
-keep `pr-watch` running during unattended work. As soon as a PR opens, even a
-**draft**, use `pr-own` to name its open session. A session may cover several
+keep `pr-watch` running during unattended work. Where publishing is authorized,
+ask workers to push the first coherent commit and open a draft immediately.
+Don't wait for tests or review. Say what remains unchecked and update the same
+PR as work proceeds. Respect privacy, no-push instructions and deployment gates.
+As soon as a PR opens, even a **draft**, use `pr-own` to name its open session. A session may cover several
 related PRs. A ticket number, a branch or an old transcript is not an owner.
 
 An open PR blocks the worker's pre-close even if approved or transferred.
