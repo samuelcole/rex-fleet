@@ -126,7 +126,9 @@ class ShiftTests(unittest.TestCase):
         fleet.me = new
         fleet.change_shift(undo=True)
         fleet.me = "pi_worker"
-        with self.assertRaisesRegex(SystemExit, "Replaced"):
+        with self.assertRaisesRegex(
+            SystemExit, "Replaced by assignment 2; contact coordinator"
+        ):
             fleet.read(1)
 
     def test_large_preview_requires_every_page(self):

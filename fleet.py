@@ -983,12 +983,17 @@ def read(number=None):
             )
         if assigned:
             newest = db.execute(
-                """SELECT max(mail) FROM assignments JOIN messages ON messages.id=mail
-                   WHERE recipient=?""",
+                """SELECT mail,sender FROM assignments JOIN messages ON messages.id=mail
+                   WHERE recipient=? ORDER BY mail DESC LIMIT 1""",
                 (me,),
-            ).fetchone()[0]
-            if newest != number:
-                raise SystemExit(f"Replaced by a newer assignment; read {newest}")
+            ).fetchone()
+            if newest["mail"] != number:
+                action = (
+                    f"read {newest['mail']}"
+                    if newest["sender"] == row["sender"]
+                    else "contact coordinator"
+                )
+                raise SystemExit(f"Replaced by assignment {newest['mail']}; {action}")
             envelope["ticket"] = ticket["name"]
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",
