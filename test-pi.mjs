@@ -213,4 +213,10 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   tick();
   assert.equal(sent.length, 9);
   assert.equal(start().message.content, "Later 55");
+  // A shift withdraws a reminder, but undo can deliver the same unread mail.
+  await request("withdraw", { mail: 55 });
+  reply("aborted");
+  assert.equal(start().message, undefined);
+  await request("notice", { notice: held[0] });
+  assert.equal(start().message.content, "Later 55");
 });

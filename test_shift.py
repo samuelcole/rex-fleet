@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: Apache-2.0
+import contextlib
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import fleet
+
+
+class ShiftTests(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.path = root / "shift.json"
+        self.path.write_text(json.dumps(dict.fromkeys(fleet.shift_fields, "none")))
+        self.db = sqlite3.connect(root / "fleet.sqlite3")
+        stack.callback(self.db.close)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(
+            fleet.schema
+            + """
+            INSERT INTO workers VALUES('coordinator','pi_old',NULL,'old');
+            INSERT INTO pi_sessions VALUES('pi_old','/project','p/old');
+            INSERT INTO workers VALUES('app-1','pi_worker','pi_old','worker');
+            INSERT INTO workers VALUES('app-2','pi_closed','pi_old',NULL);
+        """
+        )
+        stack.enter_context(
+            patch.multiple(
+                fleet,
+                db=self.db,
+                state=root,
+                me="pi_old",
+                fleet_name="trial",
+                create=True,
+            )
+        )
+        stack.enter_context(patch.dict(os.environ, REX_BLOCK="old"))
+        stack.enter_context(patch("fleet.check_model"))
+        self.launch = stack.enter_context(patch("pi_bridge.launch", return_value="new"))
+        self.call = stack.enter_context(
+            patch("fleet.pi_call", return_value={"idle": True, "model": "p/live"})
+        )
+
+    def prepare(self):
+        fleet.shift(self.path, "p/new")
+        info = self.launch.call_args.args[1]
+        self.assertEqual(info["model"], "p/new")
+        fleet.me = info["sid"]
+        fleet.shift_check()
+        return fleet.me
+
+    def assert_owner(self, sid, block):
+        owner = fleet.worker("coordinator")
+        self.assertEqual((owner["sid"], owner["block"]), (sid, block))
+        for name in ("app-1", "app-2"):
+            self.assertEqual(fleet.worker(name)["manager"], sid)
+
+    def test_inbox_and_jobs_follow_both_directions(self):
+        fleet.send("coordinator", "history")
+        fleet.read(1)
+        fleet.me = "pi_worker"
+        fleet.send("coordinator", "held", later=True)
+        fleet.me = "pi_old"
+        new = self.prepare()
+        self.assertIn("held", self.out.getvalue())
+        self.assert_owner("pi_old", "old")
+        fleet.me = "pi_old"
+        fleet.send("coordinator", "between check and accept")
+        fleet.me = new
+        fleet.change_shift()
+        self.assert_owner(new, "new")
+        self.assertEqual(self.call.call_args.args, (new, "notice"))
+        self.assertEqual(
+            [
+                tuple(r)
+                for r in self.db.execute(
+                    "SELECT recipient, opened IS NULL FROM messages ORDER BY id"
+                )
+            ],
+            [("pi_old", 0), (new, 1), (new, 1)],
+        )
+        fleet.me = "pi_old"
+        for fn in (
+            lambda: fleet.send("app-1", "no"),
+            lambda: fleet.assign("app-1", "no"),
+            lambda: fleet.read(2),
+            lambda: fleet.manage("close", "app-1"),
+            fleet.change_shift,
+        ):
+            with self.assertRaises(SystemExit):
+                fn()
+        fleet.send("coordinator", "late")
+        self.assertEqual(self.call.call_args.args, (new, "notice"))
+        fleet.me = new
+        fleet.read(4)
+        self.assertIn('"agent": "former coordinator"', self.out.getvalue())
+        self.assertIn('"human_authority": false', self.out.getvalue())
+        fleet.change_shift(undo=True)
+        self.assert_owner("pi_old", "old")
+        fleet.send("coordinator", "after undo")
+        fleet.me = "pi_old"
+        fleet.held()
+        self.assertIn('"later":', self.out.getvalue())
+        fleet.read(2)
+        fleet.read(3)
+        fleet.read(5)
+
+    def test_checks_cancel_and_stale_candidate(self):
+        fleet.shift(self.path)
+        self.assertEqual(self.launch.call_args.args[1]["model"], "p/live")
+        previous = self.launch.call_args.args[1]["sid"]
+        fleet.me = previous
+        with self.assertRaisesRegex(SystemExit, "shift-check"):
+            fleet.change_shift()
+        with self.assertRaises(SystemExit):
+            fleet.send("coordinator", "not a former manager")
+        fleet.shift_check()
+        fleet.me = "pi_old"
+        fleet.shift_cancel()
+        self.prepare()
+        fleet.me = previous
+        with self.assertRaises(SystemExit):
+            fleet.change_shift()
+        self.assert_owner("pi_old", "old")
+
+    def test_rollback_and_retry(self):
+        fleet.assign("app-1", "brief")
+        fleet.send("coordinator", "wait")
+        new = self.prepare()
+        with self.assertRaisesRegex(SystemExit, "assignments"):
+            fleet.change_shift()
+        fleet.me = "pi_worker"
+        fleet.read(1)
+        fleet.me = new
+        self.call.side_effect = ConnectionRefusedError()
+        with self.assertRaisesRegex(SystemExit, "Pi sessions"):
+            fleet.change_shift()
+        self.call.side_effect = None
+        self.db.executescript(
+            "CREATE TRIGGER stop BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT,'stop'); END;"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            fleet.change_shift()
+        self.assert_owner("pi_old", "old")
+        self.db.execute("DROP TRIGGER stop")
+        fleet.change_shift()
+        self.assert_owner(new, "new")
+        fleet.read(2)
+
+    def test_bad_handoff_and_failed_launch_leave_no_candidate(self):
+        for data in ["{}", "x" * 8193, "not JSON"]:
+            self.path.write_text(data)
+            with self.assertRaises((SystemExit, ValueError)):
+                fleet.shift(self.path)
+        self.launch.assert_not_called()
+        self.path.write_text(json.dumps(dict.fromkeys(fleet.shift_fields, "none")))
+        self.launch.side_effect = OSError()
+        with self.assertRaises(OSError):
+            fleet.shift(self.path)
+        self.assert_owner("pi_old", "old")
+        self.assertFalse(self.db.execute("SELECT * FROM shifts").fetchall())
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM pi_sessions").fetchone()[0], 1
+        )

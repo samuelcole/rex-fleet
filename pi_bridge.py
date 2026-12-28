@@ -64,7 +64,7 @@ def launch(state, info, fleet, label, parent, cmd):
                 "--env",
                 f"REX_FLEET={fleet}",
                 "--env",
-                f"REX_FLEET_ROLE={label.split(':', 1)[1]}",
+                f"REX_FLEET_ROLE={label.split(':', 1)[1].partition('@')[0]}",
                 "--env",
                 f"REX_FLEET_SOCKET={address}",
                 "--env",
