@@ -143,7 +143,13 @@ class Dispatch(unittest.TestCase):
         status.return_value["model"] = "claude-code/sonnet"
         self.assertFalse(self.step())
         status.return_value["model"] = None
-        self.step()
+        self.assertFalse(self.step())
+        self.assertEqual(q.tasks()[1]["state"], "reconcile")
+        with self.assertRaises(ValueError):
+            q.change(1, "resume", "model missing again")
+        q.change(1, "cancel", "inspected session")
+        self.add("other")
+        self.assertEqual(self.step(), ["claude_native"])
         with self.db:
             self.db.execute("UPDATE claude_sessions SET model='sonnet'")
         with (
@@ -301,7 +307,27 @@ class Dispatch(unittest.TestCase):
                 self.db.execute("SELECT opened FROM messages").fetchone()[0]
             )
             self.live["pi_a"]["model"] = "one/model"
-            fleet.read(1)
+            with self.assertRaisesRegex(SystemExit, "Scheduled assignment"):
+                fleet.read(1)
+
+    def test_running_drift_survives_missing_metadata_and_restart(self):
+        status = self.configured_native()
+        self.add("other")
+        self.step()
+        status.return_value["model"] = "claude-code/sonnet"
+        with self.assertRaises(ValueError):
+            self.step()
+        status.return_value["model"] = None
+        with closing(sqlite3.connect(self.path)) as db, patch.object(fleet, "db", db):
+            db.row_factory = sqlite3.Row
+            self.assertEqual(q.tasks()[1]["state"], "reconcile")
+            with (
+                patch.object(fleet, "me", "claude_native"),
+                self.assertRaisesRegex(SystemExit, "Scheduled assignment"),
+            ):
+                fleet.read(1)
+            with self.assertRaisesRegex(SystemExit, "reservation"):
+                fleet.manage("close", "other")
 
     def test_pending_shift_allows_existing_read_not_new_dispatch(self):
         self.limit(2)

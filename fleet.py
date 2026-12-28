@@ -696,6 +696,15 @@ def scheduled_status(sid):
     raise ValueError("No scheduling adapter for this harness")
 
 
+def invalidate_dispatch(number):
+    db.execute(
+        """UPDATE dispatch_queue SET state='reconcile',
+           reason='Model or verification source changed; inspect, cancel and requeue'
+           WHERE id=? AND state IN ('ready','running','blocked')""",
+        (number,),
+    )
+
+
 def has_dispatch_queue():
     return db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dispatch_queue'"
@@ -708,7 +717,7 @@ def manage(action, name, ref=None):
     row = worker(name)
     sid = row["sid"]
     if has_dispatch_queue() and db.execute(
-        "SELECT 1 FROM dispatch_queue WHERE sid=? AND state='running'", (sid,)
+        "SELECT 1 FROM dispatch_queue WHERE sid=? AND (state='running' OR (state='reconcile' AND mail IS NOT NULL))", (sid,)
     ).fetchone():
         raise SystemExit("Reconcile this ticket's scheduler reservation first")
     if row["manager"] != me or me == sid:
@@ -1039,8 +1048,13 @@ def read(number=None):
                         or job["sid"] != me
                         or job["block"] != ticket["block"]
                         or job["name"] != ticket["name"]
-                        or scheduled_status(me).get("model") != job["model"]
                     ):
+                        raise SystemExit("Scheduled assignment changed; contact coordinator")
+                    if scheduled_status(me).get("model") != job["model"]:
+                        invalidate_dispatch(job["id"])
+                        # Preserve this observation even though we refuse the read.
+                        # No other mutations precede it in this transaction.
+                        db.commit()
                         raise SystemExit("Scheduled assignment changed; contact coordinator")
                     envelope["scheduled_model"] = job["model"]
             envelope["ticket"] = ticket["name"]

@@ -44,7 +44,12 @@ def roster():
     ]
 
 
-def sample(rows):
+def sample(rows, monitor_epoch=None):
+    watched = {
+        j["sid"]: j
+        for j in tasks().values()
+        if j["epoch"] == monitor_epoch and j["state"] in ("ready", "running", "blocked")
+    }
     result = {}
     for name, sid, block, manager in rows:
         if (
@@ -67,6 +72,14 @@ def sample(rows):
             )
         ):
             raise ValueError(f"Unknown status or provider: {name}")
+        job = watched.get(sid)
+        if job and job["model"] != status["model"]:
+            # Persist immediately: another probe can fail, or a subsequent
+            # sample may again omit the contradicting live model.
+            with fleet.ownership_lock():
+                if epoch() != monitor_epoch:
+                    raise SystemExit("Coordinator changed")
+                fleet.invalidate_dispatch(job["id"])
         result[name] = (sid, block, status["model"], status["idle"])
     return result
 
@@ -127,7 +140,7 @@ def change(number, action, reason):
         allowed = {
             "block": ("running", "ready"),
             "done": ("running", "blocked"),
-            "cancel": ("ready", "blocked", "running"),
+            "cancel": ("ready", "blocked", "running", "reconcile"),
             "resume": ("blocked",),
         }
         if not job or job["state"] not in allowed[action] or not reason.strip():
@@ -185,6 +198,9 @@ def select_job(current, observed):
             "SELECT provider,ceiling FROM dispatch_limits WHERE epoch=?", (current,)
         )
     )
+    for job in jobs.values():
+        if job["state"] == "reconcile" and job["mail"] is not None:
+            raise ValueError(f"Reconcile job {job['id']} before dispatch")
     running = {j["name"]: j for j in jobs.values() if j["state"] == "running"}
     for name, j in running.items():
         if (
@@ -226,7 +242,7 @@ def step(expected, send):
         raise SystemExit("Coordinator changed")
     rows = roster()
     revision = fleet.db.execute("PRAGMA data_version").fetchone()[0]
-    observed = sample(rows)
+    observed = sample(rows, expected if send else None)
     with fleet.ownership_lock():
         if (
             epoch() != expected
