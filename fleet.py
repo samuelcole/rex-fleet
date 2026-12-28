@@ -696,12 +696,12 @@ def manage(action, name, ref=None):
     name = name.lower()
     row = worker(name)
     sid = row["sid"]
-    if row["manager"] != me or me == sid:
-        raise SystemExit("Requires an idle worker you own")
     if has_dispatch_queue() and db.execute(
         "SELECT 1 FROM dispatch_queue WHERE sid=? AND state='running'", (sid,)
     ).fetchone():
         raise SystemExit("Reconcile this ticket's scheduler reservation first")
+    if row["manager"] != me or me == sid:
+        raise SystemExit("Requires an idle worker you own")
     if is_claude(sid):
         if action != "close":
             raise SystemExit("Use /model in the native Claude Code tab")
