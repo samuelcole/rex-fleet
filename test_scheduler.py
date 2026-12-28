@@ -199,6 +199,29 @@ class Dispatch(unittest.TestCase):
         self.assertFalse(self.step())
         self.assertEqual(q.tasks()[1]["state"], "reconcile")
 
+    def test_old_observation_cannot_invalidate_a_new_approval(self):
+        self.limit(2)
+        self.add("build")
+
+        def probe(sid, action):
+            observed = self.live[sid].copy()
+            if sid == "pi_a":
+                self.live[sid]["model"] = "one/new"
+                self.call.side_effect = lambda target, _: self.live[target]
+                with (
+                    closing(sqlite3.connect(self.path)) as db,
+                    patch.object(fleet, "db", db),
+                ):
+                    db.row_factory = sqlite3.Row
+                    q.change(1, "cancel", "replacing model")
+                    self.add("build")
+            return observed
+
+        self.call.side_effect = probe
+        self.assertFalse(self.step())
+        self.assertEqual(q.tasks()[2]["state"], "ready")
+        self.assertEqual(self.step(), ["pi_a"])
+
     def test_default_pause_dry_run_and_coordinator_budget(self):
         self.add()
         self.assertEqual(self.step(), [])
