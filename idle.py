@@ -65,7 +65,7 @@ def snapshot():
 def activity(rows, path):
     uncertain = False
     for name, sid, block in rows:
-        if not block or not fleet.is_pi(sid):
+        if not block or not (fleet.is_pi(sid) or fleet.is_claude(sid)):
             uncertain = True
             continue
         try:

@@ -45,6 +45,21 @@ class IdleTests(unittest.TestCase):
                 "INSERT INTO workers VALUES('app-1','pi_other','pi_main','b')"
             )
 
+    def test_native_activity_counts_without_pi_probe(self):
+        self.worker()
+        with self.db:
+            self.db.execute("UPDATE workers SET sid='claude_native' WHERE name='app-1'")
+        with patch.object(
+            fleet, "native_status", create=True, return_value={"idle": False}
+        ) as status:
+            self.assertFalse(self.poll(0, 300, 600, 900))
+            self.assertEqual(self.monitor.seconds["busy"], 900)
+            status.side_effect = ValueError("wrong tab")
+            self.assertEqual(idle.activity(idle.snapshot(), self.plan), "unknown")
+            status.side_effect = None
+            status.return_value = {"idle": True}
+            self.assertEqual(len(self.poll(1200, 1500, 1800, 2100)), 1)
+
     def test_empty_watchlist_no_workers_no_mail(self):
         self.assertFalse(self.poll(0, 300, 600))
         first = self.poll(900)

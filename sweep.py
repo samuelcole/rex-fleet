@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Optional foreground reminder sweep for a Pi coordinator and Pi tickets."""
+"""Foreground reminders for a Pi coordinator with Pi or Claude Code tickets."""
 
 import argparse
 import os
@@ -36,13 +36,18 @@ def tickets(path):
             "SELECT name,sid,block FROM workers WHERE manager=? AND block IS NOT NULL",
             (fleet.me,),
         )
-        if name in names and fleet.is_pi(sid)
+        if name in names and (fleet.is_pi(sid) or fleet.is_claude(sid))
     }
 
 
 def mode(sid):
     try:
-        status = fleet.pi_call(sid, "status")
+        if fleet.is_claude(sid):
+            if not hasattr(fleet, "native_status"):
+                raise ValueError("Install mixed harness support first")
+            status = fleet.native_status(sid)
+        else:
+            status = fleet.pi_call(sid, "status")
     except (FileNotFoundError, ConnectionRefusedError):
         return "offline"
     if isinstance(status, dict) and isinstance(status.get("idle"), bool):
@@ -73,8 +78,8 @@ def poll(path, epoch, previous, send):
             continue
         try:
             observed[ticket] = (last[0], mode(sid))
-        except TimeoutError:
-            print(f"{name}: status timed out; skipping this sample", flush=True)
+        except (TimeoutError, ValueError) as exc:
+            print(f"{name}: skipping uncertain status ({exc})", flush=True)
     current = {}
     alerts = []
     # Never resolve 'coordinator' through a separate CLI send: a retired session
@@ -163,7 +168,7 @@ def poll(path, epoch, previous, send):
             else:
                 print(body, end="", flush=True)
     if not send and not alerts:
-        print(f"Checked {len(observed)} Pi tickets; no reminder due", flush=True)
+        print(f"Checked {len(observed)} tickets; no reminder due", flush=True)
     if alerts and send:
         print("Stored", number, flush=True)
         with fleet.ownership_lock():
