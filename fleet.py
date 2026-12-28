@@ -972,8 +972,9 @@ for action, fields, fn, about in [
 # Like doctor, review needs no fleet. It adds its options here.
 sub = commands.add_parser(
     "review",
-    help="ask another vendor's model to look for defects",
-    description="Ask another vendor's model to look for defects in BASE..HEAD. "
+    help="ask a fresh model session to look for defects",
+    description="Ask a fresh model session to look for defects in BASE..HEAD, "
+    "from another vendor if you have named one. "
     "Reports go to a folder. It approves and blocks nothing.",
 )
 sub.add_argument("base", help="the commit the change starts from, such as origin/main")
@@ -987,7 +988,7 @@ sub.add_argument(
 sub.add_argument(
     "--same-vendor",
     action="store_true",
-    help="accept a reviewer from the author's vendor if there is no other",
+    help=argparse.SUPPRESS,  # once required; still accepted,
 )
 sub.add_argument("--timeout", type=int, default=1200, help="seconds per review")
 sub.add_argument("--repo", default=".", help="the Git checkout (default: here)")

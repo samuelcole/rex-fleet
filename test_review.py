@@ -126,12 +126,9 @@ class ReviewTests(unittest.TestCase):
                 self.run_review()
         self.assertEqual(self.calls(), [])
 
-    def test_nobody_reviews_a_commit_they_co_wrote(self):
+    def test_a_vendor_that_didnt_co_write_a_commit_is_preferred(self):
         self.commit("pair", CLAUDE, GPT)
-        with self.assertRaisesRegex(SystemExit, "--same-vendor"):
-            self.run_review()
-        self.assertEqual(self.calls(), [])
-        _, reports = self.run_review("--same-vendor")
+        _, reports = self.run_review()
         self.assertEqual(["(same vendor)" in r for r in reports], [True, True])
         third = "other@example.com=other/model"
         _, reports = self.run_review(reviewers=[*REVIEWERS, third])
@@ -163,15 +160,14 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn("+# two", patches[f"{first}.patch"])
             self.assertIn("commits/HASH.patch", call["brief"])
 
-    def test_same_vendor_needs_a_flag_and_says_so(self):
+    def test_one_vendor_is_enough_and_the_report_says_so(self):
         self.commit("change", CLAUDE)
         only = ["anthropic=anthropic/claude-x"]
-        with self.assertRaisesRegex(SystemExit, "--same-vendor"):
-            self.run_review(reviewers=only)
-        self.assertEqual(self.calls(), [])
-        code, (report,) = self.run_review("--same-vendor", reviewers=only)
-        self.assertEqual(code, 0)
-        self.assertIn("same vendor", report)
+        # The flag was needed once, so scripts may still pass it.
+        for flags in ([], ["--same-vendor"]):
+            code, (report,) = self.run_review(*flags, reviewers=only)
+            self.assertEqual(code, 0)
+            self.assertIn("same vendor", report)
 
     def test_no_reviewers_configured(self):
         self.commit("change", CLAUDE)

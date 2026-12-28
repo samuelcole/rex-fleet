@@ -105,26 +105,26 @@ Use Fleet to close and reopen workers. Closing tabs by hand, or switching conver
 inside one, leaves Fleet's records out of date. A closed OpenCode session can still
 receive mail and run.
 
-## Cross-vendor review
+## Review
 
 ```sh
-export REX_FLEET_REVIEWERS='openai=PROVIDER/MODEL anthropic=PROVIDER/MODEL'
+export REX_FLEET_REVIEWERS='anthropic=PROVIDER/MODEL'  # one is enough
 fleet.py review origin/main HEAD
 ```
 
-`review` reads who wrote `BASE..HEAD` from the `Co-Authored-By` trailers and picks a
-reviewer from another vendor. Name each reviewer as `VENDOR=provider/model`, using
+`review` reads who wrote `BASE..HEAD` from the `Co-Authored-By` trailers and asks a
+fresh session to look for defects. One vendor is enough. If you name reviewers from
+several, it picks one that didn't write the change, which may catch more. Name each reviewer as `VENDOR=provider/model`, using
 models from `pi --list-models`, in `REX_FLEET_REVIEWERS` or with `--reviewer`.
 `anthropic` and `openai` stand for `noreply@anthropic.com` and `codex@openai.com`. For
 another vendor, use its trailer address as the vendor name.
 
-- If two vendors wrote the change, each one's commits are reviewed by the other.
-- No vendor reviews a commit it co-wrote. If both co-wrote one, you need a third
-  vendor's reviewer or `--same-vendor`.
+- If two vendors wrote the change, each one's commits are reviewed by the other, if
+  you have named both.
 - A missing or unknown trailer on any commit, including a person's, stops it before
   anything runs. Merge commits are skipped, though their changes are still in the diff.
-- With no reviewer from another vendor, it stops unless you pass `--same-vendor`, and
-  the report says "same vendor".
+- If every reviewer you named helped write the commits, one of them reviews them in a
+  fresh session, and the report says "same vendor".
 - The reviewer gets the files as committed, whatever `.gitattributes` says, with the
   combined diff and each commit's patch. Submodules are left out, and a symlink is a
   file holding its target.

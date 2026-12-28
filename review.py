@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Ask a model from another vendor to look for defects in a change.
+"""Ask a fresh model session, from another vendor if there is one, to look for
+defects in a change.
 
 It approves nothing and blocks nothing. It writes a report for a person to read."""
 
@@ -176,15 +177,11 @@ def main(args):
     # Choose every reviewer first, so nothing is spent on a set that can't finish.
     plan = []
     for vendor, commits in authors.items():
-        # A vendor that co-wrote any of these commits would be reviewing itself.
+        # Another vendor is better, as it may not share blind spots, but not
+        # everyone has two. The report says when the vendor is the same.
         writers = {v for v, theirs in authors.items() if set(theirs) & set(commits)}
         others = [r for r in reviewers if r[0] not in writers]
         others.sort(key=lambda r: r[0] in authors)
-        if not others and not args.same_vendor:
-            raise SystemExit(
-                f"No reviewer from a vendor that didn't help write {vendor}'s "
-                "commits. Configure one, or accept a weaker review with --same-vendor"
-            )
         fallback = sorted(reviewers, key=lambda r: r[0] == vendor)
         reviewer = (others or fallback)[0]
         plan.append((vendor, commits, reviewer, reviewer[0] in writers))
