@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Optional foreground reminder sweep for a Pi coordinator and Pi tickets."""
+
+import argparse
+import os
+import sqlite3
+import time
+from contextlib import closing, nullcontext
+from pathlib import Path
+
+import fleet
+
+PREFIX = "Automatic sweep (not approval or a restart request). Check mail, jobs and holds first.\n"
+
+
+def ownership():
+    if fleet.worker("coordinator")["sid"] != fleet.me:
+        raise SystemExit("Not the current coordinator; start from its Pi session")
+    # Detect a shift and undo even if both happened between polls.
+    started, undone, pending = fleet.db.execute(
+        "SELECT count(started), count(undone), count(*) - count(started) FROM shifts"
+    ).fetchone()
+    if pending:
+        raise SystemExit(
+            "Shift pending; restart the sweep after the handoff or cancellation"
+        )
+    return started, undone
+
+
+def tickets(path):
+    names = set(path.read_text(encoding="utf-8").split()) - {"coordinator"}
+    return {
+        name: sid
+        for name, sid in fleet.db.execute(
+            "SELECT name,sid FROM workers WHERE manager=? AND block IS NOT NULL",
+            (fleet.me,),
+        )
+        if name in names and fleet.is_pi(sid)
+    }
+
+
+def mode(sid):
+    try:
+        status = fleet.pi_call(sid, "status")
+    except (FileNotFoundError, ConnectionRefusedError):
+        return "offline"
+    if isinstance(status, dict) and isinstance(status.get("idle"), bool):
+        return "idle" if status["idle"] else "busy"
+    raise ValueError("Unexpected Pi status; check the Pi extension")
+
+
+def latest(sid):
+    return fleet.db.execute(
+        """SELECT id,sender,CAST(strftime('%s',created) AS INTEGER),opened,later.mail
+           FROM messages LEFT JOIN later ON later.mail=id
+           WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?)
+           ORDER BY id DESC LIMIT 1""",
+        (sid, fleet.me, fleet.me, sid),
+    ).fetchone()
+
+
+def poll(path, epoch, previous, send):
+    if ownership() != epoch:
+        raise SystemExit(
+            "Shift changed; restart the sweep from the current coordinator"
+        )
+    observed = {name: (sid, mode(sid)) for name, sid in tickets(path).items()}
+    current = {}
+    alerts = []
+    # Never resolve 'coordinator' through a separate CLI send: a retired session
+    # can mail its successor. Recheck and store self-mail under the shift lock.
+    with fleet.ownership_lock() if send else nullcontext():
+        if ownership() != epoch:
+            raise SystemExit(
+                "Shift changed; restart the sweep from the current coordinator"
+            )
+        now = time.time()
+        tick = time.monotonic()
+        for name, sid in sorted(tickets(path).items()):
+            if name not in observed or observed[name][0] != sid:
+                continue
+            state = observed[name][1]
+            last = latest(sid)
+            if not last:
+                continue
+            number, sender, created, opened, deferred = last
+            if deferred and not opened:
+                continue  # Don't wake the coordinator early for held mail.
+            key = (sid, number, state)
+            current[key] = previous.get(key, tick)
+            elapsed = tick - current[key]
+            reason = None
+            if (
+                sender == sid
+                and not deferred
+                and now - created >= 600
+                and (not opened or state != "busy")
+            ):
+                reason = "report without later reply"
+            elif state == "offline" and elapsed >= 300:
+                reason = "offline for at least 5 minutes"
+            elif state == "idle" and elapsed >= 1800:
+                reason = "idle for at least 30 minutes"
+            if reason:
+                alerts.append((f"{name} #{number}: ", reason))
+
+        # Self-mail is the durable receipt, even across restarts and concurrent
+        # sweeps. A status change alone never re-arms a reminder for this mail.
+        if alerts:
+            for body, created in fleet.db.execute(
+                """SELECT body,CAST(strftime('%s',created) AS INTEGER) FROM messages
+                   WHERE sender=? AND recipient=? AND substr(body,1,?)=? ORDER BY id DESC""",
+                (fleet.me, fleet.me, len(PREFIX), PREFIX),
+            ):
+                if now - created < 900:
+                    alerts = []
+                    break
+                alerts = [(tag, why) for tag, why in alerts if "\n" + tag not in body]
+                if not alerts:
+                    break
+        if alerts:
+            body = PREFIX
+            for tag, reason in alerts:
+                line = tag + reason + "\n"
+                if len(body) + len(line) > 8000:
+                    break  # remaining tickets are eligible next time
+                body += line
+            if send:
+                number = fleet.db.execute(
+                    "INSERT INTO messages(sender,recipient,body) VALUES(?,?,?)",
+                    (fleet.me, fleet.me, body),
+                ).lastrowid
+            else:
+                print(body, end="", flush=True)
+    if not send and not alerts:
+        print(f"Checked {len(observed)} Pi tickets; no reminder due", flush=True)
+    if alerts and send:
+        print("Stored", number, flush=True)
+        with fleet.ownership_lock():
+            if ownership() == epoch:
+                fleet.notify(number)
+    return current
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("watchlist", type=Path, help="file listing active ticket names")
+    parser.add_argument(
+        "--send", action="store_true", help="mail this coordinator instead of printing"
+    )
+    parser.add_argument(
+        "--minutes",
+        type=int,
+        default=0,
+        help="poll every five minutes for up to 2160 minutes (default: once)",
+    )
+    args = parser.parse_args()
+    if not 0 <= args.minutes <= 2160:
+        parser.error("use 0 to 2160 minutes")
+    fleet.me = os.getenv("REX_FLEET_PI_SESSION")
+    fleet.fleet_name = os.getenv("REX_FLEET")
+    if not fleet.me or not fleet.is_pi(fleet.me) or not fleet.fleet_name:
+        parser.error("run from a fleet Pi coordinator session")
+    fleet.state = fleet.registry(
+        fleet.fleet_name, Path.home() / ".local/share/rex-fleet"
+    )
+    uri = (fleet.state / "fleet.sqlite3").as_uri() + (
+        "?mode=rw" if args.send else "?mode=ro"
+    )
+    with closing(sqlite3.connect(uri, uri=True)) as fleet.db:
+        fleet.db.row_factory = sqlite3.Row
+        epoch = ownership()
+        previous = {}
+        end = time.monotonic() + args.minutes * 60
+        while True:
+            previous = poll(args.watchlist, epoch, previous, args.send)
+            if time.monotonic() + 300 >= end:
+                break
+            time.sleep(300)
+            if time.monotonic() >= end:
+                break
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        raise SystemExit(
+            f"Sweep stopped: {exc}. Check fleet status and read mail before retrying."
+        ) from exc
