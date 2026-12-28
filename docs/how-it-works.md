@@ -28,6 +28,21 @@ and `fleets/NAME/` for the others. A fleet's folder also holds its Pi conversati
 The database records sessions, their manager and tab, and all mail. New versions add
 tables without changing old ones.
 
+### Pi shifts
+
+A [shift](commands.md#change-coordinators) stores a private handoff snapshot and
+candidate session ID in the fleet database. A candidate isn't a worker. Acceptance
+and undo each use one SQLite write transaction for the shift record, coordinator ID
+and tab, every ticket's owner (even closed tickets), and every unread coordinator
+message. Send and read use the same lock. Mail IDs, senders and held deadlines stay
+intact. Opened mail stays with its reader. Notices are best effort after commit; a
+stale notice may arrive, especially on older extensions. Check `status` and `read`.
+
+Former managers keep their history but can't manage or message workers. Scripts
+that inherited their session ID can still `send coordinator` (including `--later`)
+to the current manager. Fleet can't distinguish a script from its parent. It doesn't
+move or stop jobs, revoke account access or prevent actions outside Fleet.
+
 ## Mail
 
 `send`, `assign` and `answer` store the message, then notify the recipient. The notice

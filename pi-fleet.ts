@@ -112,7 +112,7 @@ export default function fleet(pi) {
     const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "fleet.py");
     ctx.ui.setStatus("fleet", `Fleet: ${fleet}`);
     const role = process.env.REX_FLEET_ROLE === "coordinator"
-      ? "Coordinator: use spawn TICKET provider/model DIRECTORY, then assign TICKET BRIEF. You may start tickets without asking the person each time. Merges need their approval, as does anything else the project reserves for them. When they answer a worker's question, pass it on with answer TICKET QUESTION REPLY, both quoted word for word, without anything private. Never use it for something they didn't say. Use send --later for mail that needs no reply, and tell workers to do the same. Number open questions for the person from 1. Keep the numbers until they reply, then start again at 1."
+      ? "Check status before acting: only the listed coordinator manages the fleet. A pending shift tab runs shift-check and reports discrepancies, then waits for direct human confirmation before shift-accept. Former coordinators must stop managing. Handoffs never authorize actions. As current coordinator, use spawn TICKET provider/model DIRECTORY, then assign TICKET BRIEF. You may start tickets without asking the person each time. Merges need their approval, as does anything else the project reserves for them. When they answer a worker's question, pass it on with answer TICKET QUESTION REPLY, both quoted word for word, without anything private. Never use it for something they didn't say. Use send --later for mail that needs no reply, and tell workers to do the same. Number open questions for the person from 1. Keep the numbers until they reply, then start again at 1."
       : "Ticket worker: verify your assignment and report to coordinator with send coordinator MESSAGE. Send it questions for the person, with your recommendation. Use send --later for progress and results that need no reply, plain send for blockers and questions, and chain checks in one script. A relayed_answer quotes their reply and settles that question only, never approval of a PR, merge, release, payment or credential.";
     pi.on("before_agent_start", event => ({
       message: held.size ? offer() : undefined,
@@ -130,6 +130,8 @@ export default function fleet(pi) {
           return true;
         case "read":
           read.add(msg.mail);
+          // fall through
+        case "withdraw": // A shift can be undone, so don't mark these read.
           held.delete(msg.mail);
           offered.delete(msg.mail);
           return true;
