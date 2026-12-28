@@ -133,8 +133,14 @@ def change(number, action, reason):
                 "SELECT 1 FROM messages WHERE id=? AND opened IS NULL", (job["mail"],)
             ).fetchone()
         ):
-            raise ValueError(
-                "Outstanding assignment; reconcile before releasing the slot"
+            if action != "cancel":
+                raise ValueError(
+                    "Outstanding assignment; reconcile before releasing the slot"
+                )
+            # A handoff or out-of-band model change can make the brief
+            # permanently unreadable. Retire the notice without claiming a read.
+            fleet.db.execute(
+                "UPDATE messages SET opened='withdrawn' WHERE id=?", (job["mail"],)
             )
         state = {
             "resume": "ready",

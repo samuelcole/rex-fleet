@@ -677,6 +677,12 @@ def wait_for_exit(pid, name):
         time.sleep(0.05)
 
 
+def has_dispatch_queue():
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dispatch_queue'"
+    ).fetchone() is not None
+
+
 @ownership_lock()
 def manage(action, name, ref=None):
     name = name.lower()
@@ -706,6 +712,10 @@ def manage(action, name, ref=None):
     if is_pi(sid):
         if not row["block"]:
             raise SystemExit("Attach this Pi worker first")
+        if has_dispatch_queue() and db.execute(
+            "SELECT 1 FROM dispatch_queue WHERE sid=? AND state='running'", (sid,)
+        ).fetchone():
+            raise SystemExit("Reconcile this ticket's scheduler reservation first")
         if action == "switch":
             model(ref)
             if "#" in ref:
@@ -994,6 +1004,24 @@ def read(number=None):
                     else "contact coordinator"
                 )
                 raise SystemExit(f"Replaced by assignment {newest['mail']}; {action}")
+            if has_dispatch_queue():
+                job = db.execute(
+                    "SELECT * FROM dispatch_queue WHERE mail=?", (number,)
+                ).fetchone()
+                if job:
+                    started, undone, pending = db.execute(
+                        "SELECT count(started),count(undone),count(*)-count(started) FROM shifts"
+                    ).fetchone()
+                    if (
+                        pending
+                        or job["epoch"] != json.dumps([row["sender"], started, undone])
+                        or job["state"] != "running"
+                        or job["sid"] != me
+                        or job["block"] != ticket["block"]
+                        or job["name"] != ticket["name"]
+                        or pi_call(me, "status").get("model") != job["model"]
+                    ):
+                        raise SystemExit("Scheduled assignment changed; contact coordinator")
             envelope["ticket"] = ticket["name"]
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",

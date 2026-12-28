@@ -42,7 +42,7 @@ class Dispatch(unittest.TestCase):
             ]
         }
         self.call = patch.object(
-            fleet, "pi_call", side_effect=lambda sid, _: self.live[sid]
+            fleet, "pi_call", side_effect=lambda sid, _, **kwargs: self.live[sid]
         ).start()
         self.notice = patch.object(fleet, "notify").start()
         self.output = patch("builtins.print").start()
@@ -178,7 +178,61 @@ class Dispatch(unittest.TestCase):
         q.step(q.epoch(), True)
         self.notice.assert_not_called()
 
-    def test_lost_status_and_concurrent_pause(self):
+    def test_priority_before_fifo_with_both_eligible(self):
+        self.limit(2)
+        self.add()
+        self.add("review", priority=10)
+        self.assertEqual(self.step(), ["pi_b"])
+
+    def test_reservation_prevents_switch_before_notice_and_until_release(self):
+        self.limit(2)
+        self.add()
+
+        def between_commit_and_notice(*args, **kwargs):
+            if args and args[0] == "Reserved":
+                with self.assertRaisesRegex(SystemExit, "reservation"):
+                    fleet.manage("switch", "build", "two/model")
+
+        self.output.side_effect = between_commit_and_notice
+        self.step()
+        self.read()
+        with self.assertRaisesRegex(SystemExit, "reservation"):
+            fleet.manage("switch", "build", "two/model")
+        q.change(1, "done", "verified")
+        fleet.manage("switch", "build", "two/model")
+
+    def test_worker_cannot_read_brief_on_different_model(self):
+        self.limit(2)
+        self.add()
+        self.step()
+        with patch.object(fleet, "me", "pi_a"):
+            self.live["pi_a"]["model"] = "two/model"
+            with self.assertRaisesRegex(SystemExit, "Scheduled assignment"):
+                fleet.read(1)
+            self.assertIsNone(
+                self.db.execute("SELECT opened FROM messages").fetchone()[0]
+            )
+            self.live["pi_a"]["model"] = "one/model"
+            fleet.read(1)
+
+    def test_cancel_unread_after_model_drift(self):
+        self.limit(2)
+        self.add()
+        self.step()
+        self.live["pi_a"]["model"] = "two/model"
+        q.change(1, "cancel", "unread stale assignment")
+        self.assertEqual(
+            self.db.execute("SELECT opened FROM messages").fetchone()[0], "withdrawn"
+        )
+        with (
+            patch.object(fleet, "me", "pi_a"),
+            self.assertRaisesRegex(SystemExit, "Scheduled assignment"),
+        ):
+            fleet.read(1)
+        self.add("review")
+        self.assertEqual(self.step(), ["pi_a", "pi_b"])
+
+    def test_lost_status_and_concurrent_revision(self):
         self.limit(2)
         self.add()
         self.call.side_effect = TimeoutError()
@@ -187,7 +241,7 @@ class Dispatch(unittest.TestCase):
 
         def pause(sid, _):
             with closing(sqlite3.connect(self.path)) as db, db:
-                db.execute("UPDATE dispatch_limits SET ceiling=0")
+                db.execute("UPDATE dispatch_limits SET ceiling=ceiling+1")
             return self.live[sid]
 
         self.call.side_effect = pause
