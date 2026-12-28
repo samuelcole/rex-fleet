@@ -1009,12 +1009,13 @@ def read(number=None):
                     "SELECT * FROM dispatch_queue WHERE mail=?", (number,)
                 ).fetchone()
                 if job:
-                    started, undone, pending = db.execute(
-                        "SELECT count(started),count(undone),count(*)-count(started) FROM shifts"
+                    # Preparing a shift freezes new dispatch, but existing
+                    # assignments must be read before ownership can transfer.
+                    started, undone = db.execute(
+                        "SELECT count(started),count(undone) FROM shifts"
                     ).fetchone()
                     if (
-                        pending
-                        or job["epoch"] != json.dumps([row["sender"], started, undone])
+                        job["epoch"] != json.dumps([row["sender"], started, undone])
                         or job["state"] != "running"
                         or job["sid"] != me
                         or job["block"] != ticket["block"]

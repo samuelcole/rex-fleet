@@ -112,6 +112,7 @@ def enqueue(name, brief, deps, priority, earliest):
 
 
 def change(number, action, reason):
+    withdraw = False
     with fleet.ownership_lock():
         current = epoch()
         job = tasks().get(number)
@@ -137,6 +138,7 @@ def change(number, action, reason):
                 raise ValueError(
                     "Outstanding assignment; reconcile before releasing the slot"
                 )
+            withdraw = True
             # A handoff or out-of-band model change can make the brief
             # permanently unreadable. Retire the notice without claiming a read.
             fleet.db.execute(
@@ -152,6 +154,15 @@ def change(number, action, reason):
             "UPDATE dispatch_queue SET state=?,reason=? WHERE id=?",
             (state, reason, number),
         )
+    if withdraw:
+        # Commit cancellation first. Even if the bridge is offline or a
+        # notification already began a turn, the brief cannot be read.
+        try:
+            fleet.pi_call(job["sid"], "withdraw", mail=job["mail"])
+        except (OSError, ValueError) as exc:
+            raise SystemExit(
+                f"Cancelled job {number}; verify pending notice {job['mail']}: {exc}"
+            ) from exc
 
 
 def select_job(current, observed):

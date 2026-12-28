@@ -215,12 +215,29 @@ class Dispatch(unittest.TestCase):
             self.live["pi_a"]["model"] = "one/model"
             fleet.read(1)
 
+    def test_pending_shift_allows_existing_read_not_new_dispatch(self):
+        self.limit(2)
+        self.add()
+        self.step()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO shifts(successor,predecessor,block,handoff) VALUES('pi_next','pi_main','n','{}')"
+            )
+        with self.assertRaises(SystemExit):
+            self.step()
+        with patch.object(fleet, "me", "pi_a"):
+            fleet.read(1)
+        self.assertIsNotNone(
+            self.db.execute("SELECT opened FROM messages").fetchone()[0]
+        )
+
     def test_cancel_unread_after_model_drift(self):
         self.limit(2)
         self.add()
         self.step()
         self.live["pi_a"]["model"] = "two/model"
         q.change(1, "cancel", "unread stale assignment")
+        self.call.assert_any_call("pi_a", "withdraw", mail=1)
         self.assertEqual(
             self.db.execute("SELECT opened FROM messages").fetchone()[0], "withdrawn"
         )
