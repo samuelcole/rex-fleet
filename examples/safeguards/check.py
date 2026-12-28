@@ -1,5 +1,6 @@
 """Read-only examples: compare tested merges or flag repeated failures."""
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ def commit(oid):
         raise ValueError('supply full commit IDs')
     result = subprocess.run(
         ['git', '--no-replace-objects', 'show', '-s', '--format=%H %T %P', oid],
+        env=dict(os.environ, GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL=''),
         capture_output=True, text=True, timeout=15, check=True,
     )
     actual, tree, *parents = result.stdout.strip().split()
@@ -24,7 +26,7 @@ def verify(tested, base, approved, live_base, live_head, landed=None):
     tree, parents = commit(tested)
     if parents != [base, approved]:
         raise ValueError('test a merge of the approved head into the expected base')
-    if landed and commit(landed) != (tree, [base]):
+    if landed is not None and commit(landed) != (tree, [base]):
         raise ValueError('squash parent or tree differs from the tested merge')
     return tree
 

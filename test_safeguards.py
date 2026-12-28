@@ -9,6 +9,12 @@ class Safeguards(unittest.TestCase):
         self.assertTrue(repeated(['1 2', '2 3']))
         self.assertFalse(repeated(['1', '', '1', '2']))
 
+    def test_empty_squash_is_not_a_preflight(self):
+        with patch('examples.safeguards.check.commit', wraps=commit) as lookup:
+            lookup.side_effect = [('tree', ['base', 'head']), ValueError('empty')]
+            with self.assertRaises(ValueError):
+                verify('merge', 'base', 'head', 'base', 'head', landed='')
+
     def test_require_full_commit(self):
         for value in ('HEAD', 'abcd123', '--all'):
             with self.assertRaises(ValueError):
