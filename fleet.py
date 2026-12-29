@@ -24,8 +24,6 @@ tools = {"pi": "Pi", "claude": "Claude Code", "opencode": "OpenCode"}
 exit_timeout = 15
 # Agents' shell tools cut long output, which would hide mail already marked read.
 read_limit = 40000
-# How long send --later waits for another run before it wakes the recipient.
-later_after = 1800
 schema = """
 CREATE TABLE IF NOT EXISTS workers(
   name TEXT PRIMARY KEY, sid TEXT UNIQUE, manager TEXT, block TEXT UNIQUE);
@@ -1024,6 +1022,13 @@ def answer(name, question, reply):
     send(name, f"Question: {question}\nAnswer: {reply}", answered=(question, reply))
 
 
+def later_seconds():
+    value = os.getenv("REX_FLEET_LATER_SECONDS", "300")
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 86400:
+        raise SystemExit("Set REX_FLEET_LATER_SECONDS to 1–86400 or unset it for 300")
+    return int(value)
+
+
 def send(name, text, *, assignment=False, answered=None, later=False):
     with ownership_lock():
         # Scripts inherit a session ID. A retired manager can still report to
@@ -1069,7 +1074,7 @@ def send(name, text, *, assignment=False, answered=None, later=False):
             db.execute("INSERT INTO answers VALUES(?,?,?)", (number, *answered))
         if later and (is_pi(target) or is_claude(target)):
             db.execute(
-                "INSERT INTO later VALUES(?,?)", (number, time.time() + later_after)
+                "INSERT INTO later VALUES(?,?)", (number, time.time() + later_seconds())
             )
         elif later:
             print("OpenCode can't hold mail, so it's delivered now")
@@ -1410,7 +1415,7 @@ for action, fields, fn, about in [
             sub.add_argument(
                 "--later",
                 action="store_true",
-                help="for mail that needs no reply: don't start a turn for it",
+                help="wait for another turn (default: 5 minutes) for mail needing no reply",
             )
             continue
         sub.add_argument(

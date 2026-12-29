@@ -27,7 +27,7 @@ shows the ID.
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
-| `send --later NAME 'message'` | Send mail that needs no reply, without [starting a turn](how-it-works.md#held-mail) for it. |
+| `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
 | `read 7` | Read incoming mail 7 again. |

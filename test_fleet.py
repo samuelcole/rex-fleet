@@ -18,6 +18,7 @@ class FleetTests(unittest.TestCase):
         self.enter(patch.object(fleet, "db", db, create=True))
         self.enter(patch.object(fleet, "me", "ses_manager", create=True))
         self.enter(patch.dict(fleet.os.environ, REX_BLOCK="block:manager"))
+        fleet.os.environ.pop("REX_FLEET_LATER_SECONDS", None)
         self.enter(patch("fleet.shutil.which", return_value="/bin/opencode"))
         self.out = self.enter(contextlib.redirect_stdout(io.StringIO()))
         self.api = self.enter(patch("fleet.api"))
@@ -61,7 +62,7 @@ class FleetTests(unittest.TestCase):
         with patch("fleet.time.time", return_value=1000):
             fleet.send("app-3", "progress", later=True)
         notice = call.call_args.kwargs["notice"]
-        self.assertEqual(notice["metadata"]["later"], 1000 + 30 * 60)
+        self.assertEqual(notice["metadata"]["later"], 1000 + 300)
         fleet.send("app-3", "blocker")
         self.assertNotIn("later", call.call_args.kwargs["notice"]["metadata"])
         fleet.status_held()
@@ -76,6 +77,31 @@ class FleetTests(unittest.TestCase):
         self.out.truncate(0)
         fleet.status_held()
         self.assertNotIn("Held", self.out.getvalue())
+
+    def test_later_override_only_affects_new_mail(self):
+        call = self.add_pi()
+        with patch("fleet.time.time", return_value=1000):
+            fleet.os.environ["REX_FLEET_LATER_SECONDS"] = "1800"
+            fleet.send("app-3", "existing", later=True)
+            fleet.os.environ["REX_FLEET_LATER_SECONDS"] = "90"
+            fleet.send("app-3", "new", later=True)
+            self.assertEqual(call.call_args.kwargs["notice"]["metadata"]["later"], 1090)
+            fleet.notify(1)
+            self.assertEqual(call.call_args.kwargs["notice"]["metadata"]["later"], 2800)
+        fleet.me = "pi_three"
+        fleet.held()
+        self.assertEqual([n["metadata"]["later"] for n in self.envelope()], [2800, 1090])
+
+    def test_bad_later_setting_leaves_no_mail_and_plain_send_still_works(self):
+        call = self.add_pi()
+        for value in ("0", "-1", "1.5", "", "86401"):
+            fleet.os.environ["REX_FLEET_LATER_SECONDS"] = value
+            with self.assertRaisesRegex(SystemExit, "REX_FLEET_LATER_SECONDS"):
+                fleet.send("app-3", "progress", later=True)
+        self.assertEqual(fleet.db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
+        call.assert_not_called()
+        fleet.send("app-3", "urgent")
+        self.assertNotIn("later", call.call_args.kwargs["notice"]["metadata"])
 
     def test_later_mail_to_a_closed_session_is_kept(self):
         self.add_pi().side_effect = ConnectionRefusedError
