@@ -113,6 +113,102 @@ class ShiftTests(unittest.TestCase):
         fleet.read(3)
         fleet.read(5)
 
+    def legacy_pair(self):
+        # Current assign prevents a second brief until the first is read.
+        with self.db:
+            self.db.executescript("""
+                INSERT INTO messages(sender,recipient,body) VALUES('pi_old','pi_worker','brief');
+                INSERT INTO messages(sender,recipient,body) VALUES('pi_old','pi_worker','brief');
+                INSERT INTO assignments VALUES(1,''),(2,'');
+            """)
+        fleet.me = "pi_worker"
+        with self.assertRaisesRegex(SystemExit, "Replaced"):
+            fleet.read(1)
+        fleet.read(2)
+        fleet.me = "pi_old"
+
+    def test_duplicate_receipt_preserves_history(self):
+        self.legacy_pair()
+        new = self.prepare()
+        with self.assertRaisesRegex(SystemExit, "assignments"):
+            fleet.change_shift()
+        fleet.me = "pi_old"
+        fleet.ack_duplicate(1, 2)
+        fleet.me = new
+        fleet.change_shift()
+        self.assert_owner(new, "new")
+        self.assertEqual(
+            tuple(
+                self.db.execute(
+                    "SELECT original, replacement, coordinator FROM duplicate_receipts"
+                ).fetchone()
+            ),
+            (1, 2, "pi_old"),
+        )
+        self.assertEqual(
+            [
+                tuple(r)
+                for r in self.db.execute(
+                    "SELECT id,body,opened IS NULL FROM messages ORDER BY id"
+                )
+            ],
+            [(1, "brief", 1), (2, "brief", 0)],
+        )
+        fleet.me = "pi_worker"
+        with self.assertRaises(SystemExit):
+            fleet.read(1)
+
+    def test_receipts_fail_closed(self):
+        self.legacy_pair()
+        new = self.prepare()
+        for sql in (
+            "UPDATE messages SET body='brief ' WHERE id=2",
+            "UPDATE messages SET sender='pi_other' WHERE id=2",
+            "UPDATE messages SET recipient='pi_closed' WHERE id=2",
+            "UPDATE messages SET opened=NULL WHERE id=2",
+            "DELETE FROM assignments WHERE mail=2",
+            "INSERT INTO answers VALUES(1,'q','a')",
+            "INSERT INTO answers VALUES(2,'q','a')",
+        ):
+            with self.subTest(sql=sql):
+                with self.db:
+                    self.db.execute(sql)
+                fleet.me = "pi_old"
+                with self.assertRaises(SystemExit):
+                    fleet.ack_duplicate(1, 2)
+                fleet.me = new
+                with self.assertRaisesRegex(SystemExit, "assignments"):
+                    fleet.change_shift()
+                with self.db:
+                    self.db.executescript(
+                        "DELETE FROM answers; DELETE FROM assignments; DELETE FROM messages;"
+                    )
+                self.legacy_pair()
+        for fleet.me in ("pi_worker", new):
+            with self.assertRaises(SystemExit):
+                fleet.ack_duplicate(1, 2)
+        fleet.me = "pi_old"
+        fleet.assign("app-1", "new instructions")
+        with self.assertRaises(SystemExit):
+            fleet.ack_duplicate(1, 2)
+        self.assertFalse(self.db.execute("SELECT * FROM duplicate_receipts").fetchall())
+
+    def test_receipt_never_covers_other_unread_mail(self):
+        self.legacy_pair()
+        fleet.ack_duplicate(1, 2)
+        fleet.assign("app-1", "another brief")
+        fleet.answer("app-1", "question", "answer")
+        new = self.prepare()
+        for number in (3, 4):
+            fleet.me = new
+            with self.assertRaisesRegex(SystemExit, f"mail {number}"):
+                fleet.change_shift()
+            fleet.me = "pi_worker"
+            fleet.read(number)
+        fleet.me = new
+        fleet.change_shift()
+        self.assert_owner(new, "new")
+
     def test_undo_does_not_revive_superseded_assignment(self):
         fleet.assign("app-1", "original")
         fleet.me = "pi_worker"

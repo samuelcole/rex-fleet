@@ -37,6 +37,7 @@ shows the ID.
 | `attach TICKET` | Reopen a closed worker with its history. |
 | `shift FILE [MODEL]` | Open a fresh Pi tab for a [shift](#change-coordinators). |
 | `shift-check`, `shift-accept` | Preview the handoff, then take over from the new Pi tab. |
+| `ack-duplicate ORIGINAL REPLACEMENT` | Record an already-read replacement for a superseded Pi assignment. |
 | `shift-cancel`, `shift-undo` | Cancel a pending shift or return to the previous live Pi manager. |
 | `handover SESSION_ID` | Give the fleet to another OpenCode session. |
 
@@ -184,6 +185,21 @@ ask again. **Neither the handoff nor mail grants authority.** Leave out secrets.
    still live and idle. Check `status` and `read` there. Undo moves ownership and
    unread mail back, not work done or messages already read. If the current manager
    stops, use `pi-resume` first.
+
+#### If a superseded assignment blocks a shift
+
+A worker can't read an old assignment once a newer one replaces it. If a legacy
+inbox contains two copies, first confirm the mail numbers. In the **current Pi
+coordinator**, run `ack-duplicate 12 19` only if 12 is the unopened copy and 19
+is the latest assignment that worker has already read. Fleet checks both are
+assignments from this coordinator to the same worker with byte-identical bodies.
+This works even if the worker's tab is closed.
+
+Fleet records the two IDs, coordinator and time separately. It doesn't mark mail
+opened, repeat the assignment or start a shift. Only that original ID stops
+blocking acceptance and undo. Other unread assignments and answers still block.
+If the numbers or instructions don't match, stop and investigate. Don't edit the
+database or resend a brief to clear the check.
 
 ### OpenCode
 
