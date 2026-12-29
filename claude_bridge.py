@@ -190,8 +190,8 @@ def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
         "all remaining questions. It omits deferred items, leaves withdrawn numbers "
         "unused, clarifies ambiguous replies and saves the list and numbers in private handoffs. "
         "Every message to the person ends with a divider, then **👉 Needed from you** over that list, "
-        "grouped as **📱 From your phone** (decisions, then merges) and **💻 At your computer** "
-        "(things to run, then to try), numbered straight through without empty groups, "
+        "grouped as **💻 At your computer** (things to try, then to run) and, last because a phone "
+        "shows the end first, **📱 From your phone** (merges, then decisions), numbered straight through without empty groups, "
         "or **✅ Nothing needed from you**. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
