@@ -16,6 +16,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+import pulls
+
 here = Path(__file__).resolve()
 fleet_name = "default"
 tools = {"pi": "Pi", "claude": "Claude Code", "opencode": "OpenCode"}
@@ -49,6 +51,15 @@ CREATE TABLE IF NOT EXISTS shifts(
   successor TEXT PRIMARY KEY, predecessor TEXT NOT NULL, block TEXT NOT NULL,
   handoff TEXT NOT NULL, preview_after INTEGER DEFAULT 0, previous_block TEXT,
   started TEXT, undone TEXT);
+CREATE TABLE IF NOT EXISTS preclosed(sid TEXT PRIMARY KEY, block TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pr_work(
+  repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL,
+  PRIMARY KEY(repo, number, name));
+CREATE TABLE IF NOT EXISTS pr_repos(repo TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS pr_revision(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pr_owners(
+  repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, sid TEXT,
+  PRIMARY KEY(repo, number));
 CREATE TABLE IF NOT EXISTS later(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), due REAL NOT NULL);
 """
@@ -755,12 +766,42 @@ def wait_for_exit(pid, name):
 
 
 @ownership_lock()
+def pre_closed():
+    row = worker(myself())
+    if row['name'] == 'coordinator' or not row['block']:
+        raise SystemExit('Only an attached worker can record its own pre-close')
+    if rex_block() != row["block"]:
+        raise SystemExit("Run pre-closed from this worker's current Rex tab")
+    pulls.guard(sys.modules[__name__], row['name'])
+    if db.execute('SELECT 1 FROM messages WHERE recipient=? AND opened IS NULL', (me,)).fetchone():
+        raise SystemExit('Read outstanding mail and finish the handoff first')
+    db.execute('INSERT OR REPLACE INTO preclosed VALUES(?,?)', (me, row['block']))
+    print('Pre-close recorded for', row['name'], row['block'])
+
+
 def manage(action, name, ref=None):
+    # GitHub I/O outside the write lock. Recheck local guards inside.
+    if action == "close":
+        revision = pulls.revision(sys.modules[__name__])
+        if db.execute("SELECT 1 FROM pr_repos").fetchone():
+            pulls.check(sys.modules[__name__])
+    with ownership_lock():
+        if action == "close" and revision != pulls.revision(sys.modules[__name__]):
+            raise SystemExit("Tracked repositories or PR ownership changed during close; retry")
+        manage_locked(action, name, ref)
+
+
+def manage_locked(action, name, ref):
     name = name.lower()
     row = worker(name)
     sid = row["sid"]
     if row["manager"] != me or me == sid:
         raise SystemExit("Requires an idle worker you own")
+    if action == "close":
+        pulls.guard(sys.modules[__name__], name)
+        if not db.execute('SELECT 1 FROM preclosed WHERE sid=? AND block=?', (sid, row['block'])).fetchone():
+            raise SystemExit('Worker must finish project pre-close and run pre-closed first')
+    db.execute('DELETE FROM preclosed WHERE sid=?', (sid,))
     if is_claude(sid):
         if action != "close":
             raise SystemExit("Use /model in the native Claude Code tab")
@@ -969,6 +1010,7 @@ def send(name, text, *, assignment=False, answered=None, later=False):
             "INSERT INTO messages(sender,recipient,body) VALUES(?,?,?)",
             (me, target, text),
         ).lastrowid
+        db.execute('DELETE FROM preclosed WHERE sid IN (?,?)', (me, target))
         if assignment:
             db.execute("INSERT INTO assignments VALUES(?,'')", (number,))
         if answered:
@@ -1031,7 +1073,8 @@ def read(number=None):
         ).fetchone()
         if attached:
             envelope["manager_guidance"] = (
-                "Close finished worker tabs without asking again. Mail alone is insufficient. "
+                "Never close a worker before project pre-close and its own pre-closed record. "
+                "Open PRs including drafts block pre-close. Mail alone is insufficient. "
                 "Verify the final handoff, saved work and evidence, released claim, no running "
                 "jobs, and no pending question or dialog. Confirm the worker is idle and "
                 f"the Rex label and block {attached['block']} still identify this ticket. "
@@ -1149,6 +1192,8 @@ def status():
             active.get(sid, "idle"),
             row["block"] or "no managed tab",
         )
+    for name, block in db.execute('SELECT w.name,w.block FROM workers w JOIN preclosed p ON p.sid=w.sid AND p.block=w.block'):
+        print('Pre-closed:', name, block)
     status_held()
     for row in db.execute(
         """SELECT id,coalesce(s.name,'former coordinator'),coalesce(r.name,'former coordinator'),opened
@@ -1222,6 +1267,11 @@ for action, fields, fn, about in [
     ("doctor", "", None, "check this machine's setup without changing anything"),
     ("fleets", "", fleets, "list the fleets on this machine"),
     ("status", "", status, "show sessions, models, tabs and recent mail"),
+    ("pr-track", "names", lambda repos: pulls.track(sys.modules[__name__], repos), "track OWNER/REPO repositories for this fleet"),
+    ("pr-own", "name names", lambda name, refs: pulls.own(sys.modules[__name__], name, refs), "give an open session responsibility for OWNER/REPO#NUMBER references"),
+    ("pr-release", "reference", lambda ref: pulls.release(sys.modules[__name__], ref), "release a closed or merged OWNER/REPO#NUMBER"),
+    ("pr-check", "", lambda: pulls.check(sys.modules[__name__]), "check every open PR including drafts against open sessions"),
+    ("pr-watch", "", lambda: pulls.watch(sys.modules[__name__]), "report new PR coverage gaps every five minutes until stopped"),
     ("pi-start", "model directory", pi_start, "start a fleet with a Pi manager"),
     ("pi-resume", "", pi_resume, "reopen a stopped Pi manager"),
     ("shift", "handoff model", shift, "prepare a fresh Pi manager with a JSON handoff"),
@@ -1283,13 +1333,18 @@ for action, fields, fn, about in [
         lambda n, m: manage("switch", n, m),
         "change an idle worker's model",
     ),
-    ("close", "name", lambda n: manage("close", n), "close an idle worker's tab"),
+    ("pre-closed", "", pre_closed, "record your completed project pre-close after the final handoff"),
+    ("close", "name", lambda n: manage("close", n), "close a pre-closed idle worker's tab"),
     ("attach", "name", attach, "reopen a closed worker's tab"),
 ]:
     sub = commands.add_parser(action, help=about, description=about.capitalize() + ".")
     for field in fields.split():
         about = field_help.get(field, ticket_help)
-        if field == "name" and action == "register":
+        if action == "pr-track":
+            about = "OWNER/REPO"
+        elif action in ("pr-own", "pr-release"):
+            about = "ticket or coordinator" if field == "name" else "OWNER/REPO#NUMBER"
+        elif field == "name" and action == "register":
             about = "always coordinator"
         elif field == "name" and action == "send":
             about = "ticket ID, or coordinator"

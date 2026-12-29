@@ -108,6 +108,10 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(params["model"]["variant"], "high")
         self.assertEqual(self.cmd.call_args.args[-2:], ("--session", "ses_new"))
         self.api.return_value = {}
+        with self.assertRaisesRegex(SystemExit, 'pre-closed'):
+            fleet.manage('close','APP-3')
+        with patch.object(fleet, 'me', 'ses_new'), patch.dict(fleet.os.environ, REX_BLOCK='block:new'):
+            fleet.pre_closed()
         self.cmd.return_value = {"child": {"name": "opencode"}}
         with patch("fleet.subprocess.run") as run:
             fleet.manage("close", "APP-3")

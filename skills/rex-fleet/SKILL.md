@@ -85,5 +85,13 @@ reserve time for integration and aim to return one merge-or-hold decision.
 5. Verify the changes and evidence. Once the head is final, you can have a fresh
    session [review it](../../docs/commands.md#review), from another vendor if you have one. It costs tokens,
    approves nothing, and its findings need checking against the code. Follow the project's approval process.
+   When publishing is allowed, push the first coherent commit and open a draft
+   immediately. Mark outstanding tests and review; update that PR as work proceeds.
+   Track each repository with `pr-track`, associate every open PR (including drafts)
+   with an open session using `pr-own`, and check with `pr-check`. Workers must not
+   pre-close while any of their PRs are open or unverifiable. To park work, close
+   its PR with project approval; the remote branch can stay. Confirm closure with
+   `pr-release`. Only the worker records `pre-closed`, after project pre-close and
+   its final handoff. Never close a session without that evidence.
    Before `close TICKET`, follow the [worker close checks](../../docs/commands.md#closing-finished-workers),
    then verify closure in Fleet and Rex. Leave uncertain tabs alone.

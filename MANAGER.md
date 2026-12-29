@@ -128,10 +128,33 @@ must mean the same thing in every message since their last reply.
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.
 
+## Keep open pull requests with open sessions
+
+Track every GitHub repository the fleet works in with `pr-track`. Run
+[`pr-check`](docs/commands.md#pull-request-ownership) at startup and handoff;
+keep `pr-watch` running during unattended work. Where publishing is authorized,
+ask workers to push the first coherent commit and open a draft immediately.
+Don't wait for tests or review. Say what remains unchecked and update the same
+PR as work proceeds. Respect privacy, no-push instructions and deployment gates.
+As soon as a PR opens, even a **draft**, use `pr-own` to name its open Pi or
+Claude Code session. Fleet cannot verify OpenCode tab identity for PR ownership.
+A session may cover several related PRs. A ticket number, a branch or an old
+transcript is not an owner.
+
+An open PR blocks the worker's pre-close even if approved or transferred.
+Transfer responsibility when needed, but don't assign work to the coordinator
+just to clear an alert. If the work is genuinely parked, close the PR with
+whatever approval the project requires. Keep the remote branch if the work
+may resume. Record the head and restart instructions. After a merge or close,
+run `pr-release`. Check coverage again when reopening a PR.
+
 ## Finish a ticket
 
-The manager closes finished worker tabs without another request. Check the
-latest ticket update for an explicit safe-to-exit handoff. Someone continuing
+Never close a worker without completed project pre-close. Check GitHub for
+all its PRs across repos, including drafts, before cleanup and again before
+marking the session safe. Stop if any are open or unverifiable. After its
+final handoff the worker itself runs `pre-closed`. Verify its record in
+`status` and the latest ticket update for an explicit safe-to-exit handoff. Someone continuing
 from the ticket should be able to find:
 
 - the outcome, branch, commit, worktree and whether changes were pushed;
