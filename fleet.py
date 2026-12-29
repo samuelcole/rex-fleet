@@ -815,6 +815,40 @@ def wait_for_exit(pid, name):
         time.sleep(0.05)
 
 
+def scheduled_status(sid):
+    if is_pi(sid):
+        return pi_call(sid, "status")
+    if is_claude(sid) and "native_status" in globals():
+        status = globals()["native_status"](sid)
+        if status["model"] is not None:
+            return status
+        # Only a successful session and Rex process match reaches here. Keep
+        # the evidence source in the reservation so a change requires review.
+        row = db.execute(
+            "SELECT model FROM claude_sessions WHERE sid=?", (sid,)
+        ).fetchone()
+        if not row or not row[0]:
+            return status
+        claude_model(row[0])
+        return {**status, "model": f"claude-code/{row[0]} (configured; unverified)"}
+    raise ValueError("No scheduling adapter for this harness")
+
+
+def invalidate_dispatch(number):
+    db.execute(
+        """UPDATE dispatch_queue SET state='reconcile',
+           reason='Model or verification source changed; inspect, cancel and requeue'
+           WHERE id=? AND state IN ('ready','running','blocked')""",
+        (number,),
+    )
+
+
+def has_dispatch_queue():
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dispatch_queue'"
+    ).fetchone() is not None
+
+
 @ownership_lock()
 def pre_closed(block=None):
     row = worker(myself())
@@ -851,6 +885,10 @@ def manage_locked(action, name, ref):
     name = name.lower()
     row = worker(name)
     sid = row["sid"]
+    if has_dispatch_queue() and db.execute(
+        "SELECT 1 FROM dispatch_queue WHERE sid=? AND (state='running' OR (state='reconcile' AND mail IS NOT NULL))", (sid,)
+    ).fetchone():
+        raise SystemExit("Reconcile this ticket's scheduler reservation first")
     if row["manager"] != me or me == sid:
         raise SystemExit("Requires an idle worker you own")
     if action == "close":
@@ -1177,6 +1215,31 @@ def read(number=None):
                     else "contact coordinator"
                 )
                 raise SystemExit(f"Replaced by assignment {newest['mail']}; {action}")
+            if has_dispatch_queue():
+                job = db.execute(
+                    "SELECT * FROM dispatch_queue WHERE mail=?", (number,)
+                ).fetchone()
+                if job:
+                    # Preparing a shift freezes new dispatch, but existing
+                    # assignments must be read before ownership can transfer.
+                    started, undone = db.execute(
+                        "SELECT count(started),count(undone) FROM shifts"
+                    ).fetchone()
+                    if (
+                        job["epoch"] != json.dumps([row["sender"], started, undone])
+                        or job["state"] != "running"
+                        or job["sid"] != me
+                        or job["block"] != ticket["block"]
+                        or job["name"] != ticket["name"]
+                    ):
+                        raise SystemExit("Scheduled assignment changed; contact coordinator")
+                    if scheduled_status(me).get("model") != job["model"]:
+                        invalidate_dispatch(job["id"])
+                        # Preserve this observation even though we refuse the read.
+                        # No other mutations precede it in this transaction.
+                        db.commit()
+                        raise SystemExit("Scheduled assignment changed; contact coordinator")
+                    envelope["scheduled_model"] = job["model"]
             envelope["ticket"] = ticket["name"]
         db.execute(
             "UPDATE messages SET opened=coalesce(opened,CURRENT_TIMESTAMP) WHERE id=?",
