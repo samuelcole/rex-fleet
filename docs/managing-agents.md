@@ -36,6 +36,14 @@ should go ahead without you.
 may run expensive jobs, queue the rest, and stop starting tickets when finished ones are
 waiting for review.
 
+**Finish before starting.** Every open pull request keeps a session open, and every
+open session needs some of your attention. Aim for a handful of each. New ideas go in
+the backlog until something lands.
+
+**Zoom out regularly.** Each worker adds what its ticket asks for, and nobody is asked
+whether the whole still makes sense. After each release, have one owner look at the
+[whole system](../MANAGER.md#look-at-the-whole-system) and say what can go.
+
 **Combine before the expensive checks.** Workers run quick, focused tests. Put
 compatible changes together, then run the full suite once on exactly what will land. A
 pass on one commit says nothing about another.
