@@ -42,7 +42,8 @@ python3 -B -m unittest
   and abrupt runner death are outside this example's cleanup guarantees.
 - Commands inherit cwd and environment, read EOF on stdin and send both
   output streams to stdout. No shell expansion. At the end, the runner writes
-  JSON lines to stderr in completion order. Each includes
+  JSON lines to stderr in the order it observed completion. Commands that
+  finish between polls may appear out of chronological order. Each includes
   zero-based track, argv (keep secrets out), status and the subprocess code
   (negative signal number, null if not started). Runner exit: 0 for all
   successful, 1 for failed or skipped work, 2 for plan or setup errors.
