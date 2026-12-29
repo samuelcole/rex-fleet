@@ -159,7 +159,7 @@ def has_history(sid):
     return not projects.is_dir() or any(projects.glob(f"*/{sid[7:]}.jsonl"))
 
 
-def launch(state, info, fleet, label, parent, cmd, resume):
+def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
     sid = info["sid"]
     if sid in active(cmd):
         raise SystemExit("Claude Code session already running")
@@ -176,7 +176,7 @@ def launch(state, info, fleet, label, parent, cmd, resume):
     hooks = {name: [{"hooks": [wake_hook]}] for name in ("SessionStart", "Stop")}
     for name in ("UserPromptSubmit", "SessionEnd"):
         hooks[name] = [{"hooks": [{"type": "command", "command": command}]}]
-    prompt = (
+    rules = (
         f"Rex Fleet {label}. Use python3 {shlex.quote(str(cli))} --fleet {fleet} status. "
         "The coordinator uses spawn TICKET MODEL DIRECTORY, then assign TICKET BRIEF. "
         "It may start tickets without asking the person each time. "
@@ -214,7 +214,8 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         "--settings",
         json.dumps({"hooks": hooks}),
         "--append-system-prompt",
-        prompt,
+        rules,
+        *([prompt] if prompt else []),
     )["block_ids"][0]
 
 

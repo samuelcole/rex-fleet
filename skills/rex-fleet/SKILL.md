@@ -52,7 +52,9 @@ Choose **one** action:
 
 Recheck status and the actual pane. Report trust or permission prompts to
 the person; never answer them yourself. Starting a Pi or Claude Code tab
-doesn't make the launching shell its manager. Don't rename the Rex session.
+doesn't make the launching shell its manager. If the person
+asked for work to begin, add `--prompt-file FILE` to the start command. For a plain
+start, don't. Don't rename the Rex session.
 
 ## Coordinate tickets
 

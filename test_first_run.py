@@ -9,6 +9,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import fleet
 
 here = Path(__file__).resolve().parent
 solutions = {
@@ -120,6 +123,76 @@ class FirstRunTests(unittest.TestCase):
         with db:
             db.execute("UPDATE workers SET block='block:1'")
         self.assertIn("pi-resume", self.fleet(*start, REX_BLOCK="b").stderr)
+
+    def test_replaced_start_never_receives_the_prompt(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.executescript(fleet.schema)
+        for harness in ("pi", "claude"):
+            with (
+                self.subTest(harness=harness),
+                patch.object(fleet, "db", db, create=True),
+                patch.object(fleet, harness + "_record") as record,
+            ):
+
+                def create(*args):
+                    db.execute(
+                        "INSERT INTO workers VALUES('coordinator',?,NULL,NULL)",
+                        (harness + "_old",),
+                    )
+
+                def replace_then_resume(*args, **kwargs):
+                    with db:
+                        db.execute("UPDATE workers SET sid=?", (harness + "_new",))
+                    getattr(fleet, harness + "_resume")(*args, **kwargs)
+
+                with self.assertRaisesRegex(SystemExit, "replaced"):
+                    fleet.start_local(
+                        "model", self.home, create, replace_then_resume, "private brief"
+                    )
+                record.assert_not_called()
+
+    def test_launch_timeout_does_not_print_the_brief(self):
+        with patch(
+            "fleet.subprocess.check_output",
+            side_effect=subprocess.TimeoutExpired(
+                ["rex", "window", "new", "private brief"], 20
+            ),
+        ):
+            with self.assertRaisesRegex(subprocess.TimeoutExpired, "timed out") as exc:
+                fleet.cmd("rex", "window", "new", "private brief")
+            self.assertNotIn("private brief", str(exc.exception))
+
+    def test_prompt_limit_applies_before_stripping_whitespace(self):
+        brief = self.home / "brief.md"
+        brief.write_text("a" + " " * 8000)
+        with self.assertRaises(SystemExit):
+            fleet.first_prompt(brief)
+        brief.write_text("é" * 8000)
+        self.assertTrue(fleet.first_prompt(brief).endswith("é" * 8000))
+
+    def test_first_prompt_reaches_the_manager_with_a_label(self):
+        self.tool("pi", "echo 'provider model context'; echo 'openai gpt-x 1M'")
+        self.tool("claude", "echo '[]'")
+        self.tool("rex", f"printf '%s\\n' \"$@\" > {self.home}/args; exit 1")
+        brief = self.home / "brief.md"
+        for action, ref in [("pi-start", "openai/gpt-x"), ("claude-start", "opus")]:
+            with self.subTest(action=action):
+                start = ["--fleet", action, action, ref, "."]
+                brief.write_text(" ")
+                for path in (brief, self.home / "missing"):
+                    result = self.fleet(*start, "--prompt-file", path, REX_BLOCK="b")
+                    self.assertIn("prompt file", result.stderr)
+                    self.assertFalse((self.state / "fleets" / action).exists())
+                brief.write_text("--Start APP-1\n")
+                self.fleet(*start, "--prompt-file", brief, REX_BLOCK="b")
+                sent = (self.home / "args").read_text()
+                self.assertTrue(sent.endswith("\n\n--Start APP-1\n"), sent)
+                self.assertIn("a person or another agent", sent)
+                self.assertIn("approve no merge", sent)
+                self.fleet(*start, REX_BLOCK="b")
+                self.assertNotIn("APP-1", (self.home / "args").read_text())
 
     def test_a_mistyped_worker_model_does_not_use_up_the_ticket(self):
         self.tool(

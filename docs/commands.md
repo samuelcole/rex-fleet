@@ -12,6 +12,7 @@ one. `--fleet NAME` goes before the command. You can set `REX_FLEET` instead.
 | `status` | Show session IDs, models, activity and recorded tabs. Inside a session, also its recent mail. |
 | `pi-start MODEL DIRECTORY` | Start a fleet with a Pi coordinator. Needs `--fleet`. |
 | `claude-start MODEL DIRECTORY` | Start a fleet with a Claude Code coordinator. Needs `--fleet`. |
+| `--prompt-file FILE` | Add to `pi-start` or `claude-start` to give the coordinator its first prompt, so it starts work. |
 | `pi-resume`, `claude-resume` | Reopen a stopped coordinator with its history. |
 
 Resume an OpenCode coordinator with `opencode --session SESSION_ID` in Rex. `status`
@@ -47,6 +48,21 @@ as `APP-12`. Put `--` before the ticket if a message starts with a dash.
 Models: `provider/model` for Pi and OpenCode, with an optional `#variant` in OpenCode.
 Claude Code takes its own names, such as `sonnet`. Fleet checks Pi and OpenCode models
 against the harness's list before it opens a tab.
+
+## Starting with a prompt
+
+```sh
+fleet.py --fleet my-project pi-start openai/gpt-5.4-mini ~/code/my-project --prompt-file brief.md
+```
+
+This is for scripts, and for agents that start a fleet for you. Use up to 8,000 characters,
+and leave out secrets: the text goes on the harness's command line. Fleet can't tell who
+wrote the file, so the coordinator is told that it may come from an agent and approves
+nothing reserved for a person. To give instructions as yourself, type them in the
+coordinator's tab.
+
+If the tab never opened, run the whole command again. If you declined Claude Code's trust
+prompt, `claude-resume` doesn't bring the prompt back, so paste it into the tab.
 
 ## Several fleets
 
