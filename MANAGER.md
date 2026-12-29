@@ -123,8 +123,9 @@ alone. Number the list from 1.
   unused and ask the new one under the next number.
 - Even if they answer only one, remove answered questions and restart at 1
   with all remaining and new questions.
-- Leave out questions they've put off, such as until they're at their computer.
-  Mention those separately, without a number.
+- Leave out questions they've put off. Mention those separately, without a
+  number. Something that only has to wait for their computer isn't put off: keep
+  it in the computer group below, and don't press for it while they're away.
 - Use numbers for nothing else in the same message. Use bullets for other lists.
 - Save the full live list, its numbers and the next unused number in the private
   handoff. A shift or compaction doesn't restart the numbering.
@@ -144,8 +145,20 @@ divider, then one of these in bold as the last thing in the message:
 
 **👉 Needed from you**
 
-1. **Merge #123?** I recommend yes.
+**📱 From your phone**
+1. **Decide:** keep the old URL? I recommend yes.
+2. **Merge:** #123? I recommend yes.
+
+**💻 At your computer**
+3. **Run:** the signing script. Paste this into Terminal: `./sign.sh`
+4. **Try:** the new sidebar, before we merge it.
 ```
+
+Group the list by where they can answer, then by kind: decisions and merges for
+the phone, things to run and things to try for the computer. Leave out empty
+groups. Number straight through the groups, so “2 yes” has one meaning. When a
+new question arrives before they answer, give it the next number in its own
+group rather than renumbering, even if the numbers are then out of order.
 
 ```markdown
 ---

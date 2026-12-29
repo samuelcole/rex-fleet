@@ -181,6 +181,7 @@ class NamedTests(unittest.TestCase):
         self.assertIn("all open questions together", prompt)
         self.assertRegex(prompt, "partial answer.*restarts at 1")
         self.assertIn("**✅ Nothing needed from you**", prompt)
+        self.assertRegex(prompt, "From your phone.*At your computer")
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-2", "sonnet", ".")
         worker = cmd.call_args.args
