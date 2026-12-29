@@ -145,18 +145,19 @@ divider, then one of these in bold as the last thing in the message:
 
 **👉 Needed from you**
 
-**📱 From your phone**
-1. **Decide:** keep the old URL? I recommend yes.
-2. **Merge:** #123? I recommend yes.
-
 **💻 At your computer**
-3. **Run:** the signing script. Paste this into Terminal: `./sign.sh`
-4. **Try:** the new sidebar, before we merge it.
+1. **Try:** the new sidebar, before we merge it.
+2. **Run:** the signing script. Paste this into Terminal: `./sign.sh`
+
+**📱 From your phone**
+3. **Merge:** #123? I recommend yes.
+4. **Decide:** keep the old URL? I recommend yes.
 ```
 
-Group the list by where they can answer, then by kind: decisions and merges for
-the phone, things to run and things to try for the computer. Leave out empty
-groups. Number straight through the groups, so “2 yes” has one meaning. When a
+Group the list by where they can answer: things to try and run at the computer,
+then merges and decisions from the phone. A phone shows the end of a message
+first, so what they can answer there comes last. Keep computer items to a line
+or two. Leave out empty groups. Number straight through the groups, so “2 yes” has one meaning. When a
 new question arrives before they answer, give it the next number in its own
 group rather than renumbering, even if the numbers are then out of order.
 
