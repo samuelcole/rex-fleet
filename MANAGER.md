@@ -30,9 +30,41 @@ mentions an issue tracker or pull requests, use whatever the project has.
    and what requires approval in the brief. Keep secrets and private
    conversations out of Fleet.
 6. Follow a workstream without waiting for the person: when a ticket finishes,
-   start the next one that's ready, within their priorities and limits. Merges
+   start the next one that's ready, within their priorities and limits, unless
+   [too much is already open](#finish-before-starting). Merges
    need their approval. Collect finished changes and ask for them in one batch,
    timed to the person's attention.
+
+## Finish before starting
+
+**Aim for a handful of open sessions working on a handful of open PRs.** Agree on
+a number with the person. Above it, start nothing new: get open PRs merged, then
+close their sessions. An idle tab still costs attention.
+
+- File new ideas in the backlog straight away, and leave them there.
+- Finishing usually beats parking. Before you suggest closing unmerged work, find
+  out what's in it and say what would be lost.
+- Set a limit on review rounds for a stubborn change. Past it, park the change
+  with its findings, unless what's left is one small, clear fix.
+- Sweep every open tab, including sessions Fleet doesn't list. Ask before
+  closing one that isn't yours.
+- **Manage; don't do the work.** Give design, coding and long investigations to a
+  worker or a ticket. Keep judging, deciding and checking for yourself.
+- Don't carry on a previous manager's plan by default. Its recommendations were
+  judgments, and can be wrong. The person's own decisions still stand.
+
+## Look at the whole system
+
+Workers add what their ticket asks for, so nobody notices when the whole stops
+making sense. After each release, before handing out new work:
+
+- Have one owner look across every repo and propose what to simplify or remove.
+  The person agrees to the design before anyone builds it.
+- Plan passes that only simplify. **The code changes and the tests don't.** If a
+  test has to change, behavior changed: use a separate PR. A bug found on the
+  way gets a ticket.
+- First add tests, separately, for what the suite misses, especially where parts
+  meet.
 
 ## Compose changes before expensive checks
 
@@ -96,8 +128,30 @@ alone. Number the list from 1.
 - Use numbers for nothing else in the same message. Use bullets for other lists.
 - Save the full live list, its numbers and the next unused number in the private
   handoff. A shift or compaction doesn't restart the numbering.
+- Recommend an answer to each question. Don't ask again what they've already
+  answered, or present a technical limit as their choice.
+- Collect merge approvals and ask for them together.
+- If they approve a whole kind of change in advance, such as documentation only,
+  save their exact words and its limits. Tell them after each one you merge.
 - If a reply could fit more than one question or list, say how you read it
   before acting. Ask again if a wrong guess would be hard to undo.
+
+**End every message to the person so they can scan it on a phone.** Put a
+divider, then one of these in bold as the last thing in the message:
+
+```markdown
+---
+
+**👉 Needed from you**
+
+1. **Merge #123?** I recommend yes.
+```
+
+```markdown
+---
+
+**✅ Nothing needed from you**
+```
 
 For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
 A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
@@ -109,7 +163,8 @@ is “1. Keep the old URL? 2. Translate the captions?”
 - Each mail starts a model turn for whoever gets it, and in a long session that
   is costly. Use `send --later` for progress and results that need no reply, and
   plain `send` for blockers and questions. Put the same in worker briefs, and ask
-  workers to chain checks in one script rather than waking on each.
+  workers to chain checks in one script rather than waking on each. A worker's
+  script should mail its own ticket, not the coordinator.
 - Check each new tab for startup errors, trust prompts and questions.
   Inspect again if progress stalls. A watcher built for one harness may
   miss another's errors, usage limits or dialogs. An idle prompt can show
@@ -126,7 +181,8 @@ is “1. Keep the old URL? 2. Translate the captions?”
 - Verify reports against the actual commit, artifact, log timestamps and
   exit codes. Read representative outputs and inspect screenshots for
   visible changes. Record discrepancies, failures, retries and untested cases.
-  Recheck the combined result when changes overlap.
+  Recheck the combined result when changes overlap. For a model you trust less,
+  keep tasks small and checkable, and read the raw logs yourself.
 - For a second opinion, run [`review`](docs/commands.md#review) once on
   the final head. Another vendor's model is better if you have one, not required. It costs tokens. Check findings against the code before fixing
   them. "NOT reviewed" is not a pass, and no report approves a merge.

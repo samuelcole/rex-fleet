@@ -43,6 +43,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   const { systemPrompt } = handlers.before_agent_start({ systemPrompt: "" });
   assert.match(systemPrompt, /all open questions together/);
   assert.match(systemPrompt, /partial answer.*restart at 1/);
+  assert.match(systemPrompt, /\*\*✅ Nothing needed from you\*\*/);
   function request(action, params = {}) {
     return new Promise((resolve, reject) => {
       const socket = net.connect(address);
