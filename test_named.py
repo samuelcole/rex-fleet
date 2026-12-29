@@ -113,13 +113,23 @@ class NamedTests(unittest.TestCase):
 
     def test_claude_first_due_bundles_newer_mail_once(self):
         sid = "claude_" + str(uuid.uuid4())
-        with tempfile.TemporaryDirectory() as temp, patch("claude_bridge.time.time") as now:
-            state = Path(temp) / "fleets" / "trial"
-            folder, _ = claude_bridge.paths(state, sid)
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("claude_bridge.time.time") as now,
+            patch.dict(os.environ),
+        ):
+            os.environ.pop("REX_FLEET_LATER_SECONDS", None)
+            fleet.state = Path(temp) / "fleets" / "trial"
+            folder, _ = claude_bridge.paths(fleet.state, sid)
+            with self.db:
+                self.db.executemany(
+                    "INSERT INTO workers VALUES(?,?,?,?)",
+                    [("coordinator", fleet.me, None, "m"), ("app-1", sid, fleet.me, "w")],
+                )
             now.return_value = 1000
-            claude_bridge.wake(state, sid, 1, 1300)
+            fleet.send("app-1", "first", later=True)
             now.return_value = 1240
-            claude_bridge.wake(state, sid, 2, 1540)
+            fleet.send("app-1", "second", later=True)
             self.assertEqual(claude_bridge.until_due(folder), 60)
             now.return_value = 1300
             self.assertEqual(claude_bridge.until_due(folder), 0)
