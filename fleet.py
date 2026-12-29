@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS messages(
 -- request is unused. Older versions cited a user message there.
 CREATE TABLE IF NOT EXISTS assignments(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), request TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS duplicate_receipts(
+  original INTEGER PRIMARY KEY REFERENCES assignments(mail),
+  replacement INTEGER NOT NULL REFERENCES assignments(mail),
+  coordinator TEXT NOT NULL, recorded TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS answers(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), question TEXT NOT NULL,
   answer TEXT NOT NULL);
@@ -446,6 +450,41 @@ def shift_check():
     db.execute("UPDATE shifts SET preview_after=NULL WHERE successor=?", (me,))
 
 
+@ownership_lock()
+def ack_duplicate(original, replacement):
+    """Account for legacy duplicates without claiming the worker opened both."""
+    if not is_pi(me) or worker("coordinator")["sid"] != me:
+        raise SystemExit("Only the current Pi coordinator can record a duplicate")
+    if not 0 < original < replacement < 2**63:
+        raise SystemExit("Use valid mail numbers, older assignment first")
+    match = db.execute(
+        """SELECT w.name FROM messages a JOIN messages b ON b.recipient=a.recipient
+           JOIN workers w ON w.sid=a.recipient AND w.manager=a.sender
+           WHERE a.id=? AND b.id=? AND a.id<b.id AND a.sender=? AND b.sender=a.sender
+             AND a.opened IS NULL AND b.opened IS NOT NULL
+             AND CAST(a.body AS BLOB)=CAST(b.body AS BLOB)
+             AND a.id IN (SELECT mail FROM assignments)
+             AND b.id=(SELECT max(mail) FROM assignments JOIN messages ON id=mail
+                       WHERE recipient=a.recipient)
+             AND NOT EXISTS (SELECT 1 FROM answers WHERE mail IN (a.id,b.id))""",
+        (original, replacement, me),
+    ).fetchone()
+    if not match:
+        raise SystemExit(
+            "Expected an unread assignment and its identical, read latest replacement"
+        )
+    if not db.execute(
+        "INSERT OR IGNORE INTO duplicate_receipts(original,replacement,coordinator) VALUES(?,?,?)",
+        (original, replacement, me),
+    ).rowcount:
+        raise SystemExit(
+            "Duplicate already recorded; check the receipt before retrying"
+        )
+    print(
+        f"Recorded {original} as a duplicate of {replacement} read by {match['name']}. No mail changed."
+    )
+
+
 def change_shift(undo=False):
     with ownership_lock():
         current = worker("coordinator")
@@ -473,13 +512,17 @@ def change_shift(undo=False):
                 (current["block"], me),
             )
         # Don't strand worker instructions or accidentally revive them on undo.
-        if db.execute(
-            "SELECT 1 FROM messages WHERE sender=? AND opened IS NULL AND "
-            "(id IN (SELECT mail FROM assignments) OR id IN (SELECT mail FROM answers))",
+        pending = db.execute(
+            """SELECT id FROM messages WHERE sender=? AND opened IS NULL AND
+               (id IN (SELECT mail FROM answers) OR
+                (id IN (SELECT mail FROM assignments) AND
+                 id NOT IN (SELECT original FROM duplicate_receipts)))
+               ORDER BY id LIMIT 1""",
             (old,),
-        ).fetchone():
+        ).fetchone()
+        if pending:
             raise SystemExit(
-                "Wait for workers to read outstanding assignments and answers first"
+                f"Wait for workers to read outstanding assignments and answers first (mail {pending['id']})"
             )
         try:
             target = pi_call(new, "status")
@@ -1133,6 +1176,8 @@ field_help = {
     "directory": "where the session works; give each coding ticket its own worktree",
     "session_id": "the new manager's OpenCode session ID",
     "id": "mail number",
+    "original": "superseded unread assignment number",
+    "replacement": "latest identical assignment number already read by the worker",
     "body": "the text, quoted as one argument",
     "names": "ticket IDs",
     "question": "the question the person saw, word for word",
@@ -1159,6 +1204,12 @@ for action, fields, fn, about in [
         "take over after checks and direct human confirmation",
     ),
     ("shift-cancel", "", shift_cancel, "cancel a pending Pi shift"),
+    (
+        "ack-duplicate",
+        "original replacement",
+        ack_duplicate,
+        "record a read replacement for a duplicate Pi assignment",
+    ),
     (
         "shift-undo",
         "",
@@ -1217,7 +1268,7 @@ for action, fields, fn, about in [
             continue
         sub.add_argument(
             field,
-            type=int if field == "id" else str,
+            type=int if field in ("id", "original", "replacement") else str,
             nargs={"names": "+"}.get(
                 field,
                 "?"
