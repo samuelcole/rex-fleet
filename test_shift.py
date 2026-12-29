@@ -133,6 +133,8 @@ class ShiftTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "assignments"):
             fleet.change_shift()
         fleet.me = "pi_old"
+        with self.db:
+            self.db.execute("UPDATE workers SET block=NULL WHERE sid='pi_worker'")
         fleet.ack_duplicate(1, 2)
         fleet.me = new
         fleet.change_shift()
@@ -160,6 +162,9 @@ class ShiftTests(unittest.TestCase):
 
     def test_receipts_fail_closed(self):
         self.legacy_pair()
+        for pair in ((1, 2**63), (0, 1), (2, 1), (1, 1)):
+            with self.assertRaisesRegex(SystemExit, "valid mail numbers"):
+                fleet.ack_duplicate(*pair)
         new = self.prepare()
         for sql in (
             "UPDATE messages SET body='brief ' WHERE id=2",

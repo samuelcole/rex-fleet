@@ -455,6 +455,8 @@ def ack_duplicate(original, replacement):
     """Account for legacy duplicates without claiming the worker opened both."""
     if not is_pi(me) or worker("coordinator")["sid"] != me:
         raise SystemExit("Only the current Pi coordinator can record a duplicate")
+    if not 0 < original < replacement < 2**63:
+        raise SystemExit("Use valid mail numbers, older assignment first")
     match = db.execute(
         """SELECT w.name FROM messages a JOIN messages b ON b.recipient=a.recipient
            JOIN workers w ON w.sid=a.recipient AND w.manager=a.sender
