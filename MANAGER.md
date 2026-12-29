@@ -82,21 +82,27 @@ run never grants merge approval.
 
 ## Asking the person
 
-Number the open questions from 1, and keep those numbers until the person
-replies. They answer from a phone, or while another update arrives, so "2 yes"
-must mean the same thing in every message since their last reply.
+**Every time you ask for a decision, show all open questions together**, not
+just the new ones. The person should be able to answer from the latest message
+alone. Number the list from 1.
 
-- Until they reply, never renumber. Add a new question at the end, under the
+- Until they answer, never renumber. Add a new question at the end, under the
   next number. If one is withdrawn or changes in substance, leave its number
   unused and ask the new one under the next number.
-- After they answer, start again at 1 with whatever is still open or new.
+- Even if they answer only one, remove answered questions and restart at 1
+  with all remaining and new questions.
 - Leave out questions they've put off, such as until they're at their computer.
   Mention those separately, without a number.
 - Use numbers for nothing else in the same message. Use bullets for other lists.
-- Keep the current list and its numbers in the private handoff, so a new
-  manager or a compacted session carries on from there.
+- Save the full live list, its numbers and the next unused number in the private
+  handoff. A shift or compaction doesn't restart the numbering.
 - If a reply could fit more than one question or list, say how you read it
   before acting. Ask again if a wrong guess would be hard to undo.
+
+For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
+A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
+the screenshots? 3. Translate the captions?” After “2 yes”, the next request
+is “1. Keep the old URL? 2. Translate the captions?”
 
 ## While workers run
 

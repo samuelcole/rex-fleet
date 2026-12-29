@@ -177,6 +177,9 @@ class NamedTests(unittest.TestCase):
         self.assertIn("UserPromptSubmit", settings["hooks"])
         manager = cmd.call_args.args
         self.assertIn("--session-id", manager)
+        prompt = manager[manager.index("--append-system-prompt") + 1]
+        self.assertIn("all open questions together", prompt)
+        self.assertRegex(prompt, "partial answer.*restarts at 1")
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-2", "sonnet", ".")
         worker = cmd.call_args.args
