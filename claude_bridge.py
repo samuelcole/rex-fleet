@@ -189,6 +189,8 @@ def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
         "appends new questions. After even a partial answer, it restarts at 1 with "
         "all remaining questions. It omits deferred items, leaves withdrawn numbers "
         "unused, clarifies ambiguous replies and saves the list and numbers in private handoffs. "
+        "Every message to the person ends with a divider, then **👉 Needed from you** over that list, "
+        "or **✅ Nothing needed from you**. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
     return cmd(

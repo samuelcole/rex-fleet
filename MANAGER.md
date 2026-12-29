@@ -99,6 +99,23 @@ alone. Number the list from 1.
 - If a reply could fit more than one question or list, say how you read it
   before acting. Ask again if a wrong guess would be hard to undo.
 
+**End every message to the person so they can scan it on a phone.** Put a
+divider, then one of these in bold as the last thing in the message:
+
+```markdown
+---
+
+**👉 Needed from you**
+
+1. **Merge #123?** I recommend yes.
+```
+
+```markdown
+---
+
+**✅ Nothing needed from you**
+```
+
 For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
 A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
 the screenshots? 3. Translate the captions?” After “2 yes”, the next request
