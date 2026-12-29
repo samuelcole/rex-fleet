@@ -816,11 +816,17 @@ def wait_for_exit(pid, name):
 
 
 @ownership_lock()
-def pre_closed():
+def pre_closed(block=None):
     row = worker(myself())
     if row['name'] == 'coordinator' or not row['block']:
         raise SystemExit('Only an attached worker can record its own pre-close')
-    if rex_block() != row["block"]:
+    if is_pi(me) or is_claude(me):
+        if block is not None:
+            raise SystemExit("--block is only for OpenCode workers")
+        block = rex_block()
+    elif not block:
+        raise SystemExit("OpenCode: run pre-closed --block ID with the current Rex tab ID confirmed by the coordinator")
+    if block != row["block"]:
         raise SystemExit("Run pre-closed from this worker's current Rex tab")
     pulls.guard(sys.modules[__name__], row['name'])
     if db.execute('SELECT 1 FROM messages WHERE recipient=? AND opened IS NULL', (me,)).fetchone():
@@ -1390,7 +1396,7 @@ for action, fields, fn, about in [
         lambda n, m: manage("switch", n, m),
         "change an idle worker's model",
     ),
-    ("pre-closed", "", pre_closed, "record your completed project pre-close after the final handoff"),
+    ("pre-closed", "block", pre_closed, "record your completed project pre-close after the final handoff"),
     ("close", "name", lambda n: manage("close", n), "close a pre-closed idle worker's tab"),
     ("attach", "name", attach, "reopen a closed worker's tab"),
 ]:
@@ -1405,6 +1411,9 @@ for action, fields, fn, about in [
             about = "always coordinator"
         elif field == "name" and action == "send":
             about = "ticket ID, or coordinator"
+        if field == "block":
+            sub.add_argument("--block", help="OpenCode only: current worker Rex tab ID confirmed by the coordinator")
+            continue
         if field == "harness":
             sub.add_argument(
                 "--harness", choices=("pi", "claude"),
