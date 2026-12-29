@@ -175,9 +175,10 @@ complete the handoff checks below. Read outstanding mail and send the final
 report **before** running `python3 fleet.py --fleet demo pre-closed` as the worker.
 This records completion; it does not perform cleanup, grant approval or close a tab.
 
-Run `pre-closed` in the worker's current Rex tab. Fleet checks `REX_BLOCK`
-against the registered tab so a script from a previous attachment can't
-attest for its replacement. The record is tied to the session and tab. New Fleet mail to or from the worker,
+Run `pre-closed` in the worker's current Rex tab. Pi and Claude Code check
+`REX_BLOCK` against the registered tab. OpenCode's shared service may inherit
+another tab's environment: use `pre-closed --block ID` with the current worker
+tab ID confirmed by the coordinator. The record is tied to the session and tab. New Fleet mail to or from the worker,
 a model switch or a new PR assignment clears it. Work started outside Fleet
 is not detectable: always check for later activity. The coordinator verifies
 `Pre-closed:` in `status`, the handoff, the saved work and evidence, that claims are released and that jobs have
