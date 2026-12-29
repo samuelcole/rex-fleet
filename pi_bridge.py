@@ -69,6 +69,8 @@ def launch(state, info, fleet, label, parent, cmd, prompt=None):
                 f"REX_FLEET_SOCKET={address}",
                 "--env",
                 f"REX_FLEET_PI_SESSION={sid}",
+                "--env",
+                "REX_FLEET_CLAUDE_SESSION=",
                 "--",
                 pi,
                 "--extension",

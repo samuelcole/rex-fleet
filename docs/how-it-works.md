@@ -6,7 +6,7 @@ running in the background except the sessions themselves.
 ```text
    coordinator tab                              worker tab
   ┌────────────────┐   fleet.py assign      ┌────────────────┐
-  │ your harness   │ ──────┐      ┌───────▶ │ same harness   │
+  │ your harness   │ ──────┐      ┌───────▶ │ worker harness │
   └────────────────┘       ▼      │ notice  └────────────────┘
           ▲            SQLite file              │
           └─────────── one per fleet ◀──────────┘ fleet.py send

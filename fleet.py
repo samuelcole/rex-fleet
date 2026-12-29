@@ -191,6 +191,49 @@ def pi_new(name, ref, directory, manager):
     db.execute("INSERT INTO pi_sessions VALUES(?,?,?)", (sid, str(directory), ref))
 
 
+def native_status(sid):
+    """Match the Claude session to the live process in its recorded Rex tab."""
+    row = db.execute("SELECT block FROM workers WHERE sid=?", (sid,)).fetchone()
+    if not is_claude(sid) or not row or not row["block"]:
+        raise ValueError("Expected an attached Claude Code session")
+
+    def probe(*args):
+        try:
+            return cmd(*args)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"{args[0]} status probe unavailable") from exc
+
+    sessions = probe("claude", "agents", "--json")
+    if not isinstance(sessions, list) or not all(isinstance(s, dict) for s in sessions):
+        raise ValueError("Invalid Claude Code session list")
+    matches = []
+    for item in sessions:
+        identity = item.get("sessionId")
+        if not isinstance(identity, str) or not identity:
+            raise ValueError("Unidentified Claude Code session")
+        # Only a complete list of identifiable sessions can establish absence.
+        if str(uuid.UUID(identity)) == sid[7:]:
+            matches.append(item)
+    if not matches:
+        raise ConnectionRefusedError("Claude Code session is offline")
+    if len(matches) != 1 or not matches[0].get("pid"):
+        raise ValueError("Cannot identify Claude Code process")
+    session = matches[0]
+    process = probe("rex", "block", "call", "-b", row["block"], "process")
+    child = process.get("child") if isinstance(process, dict) else None
+    if not isinstance(child, dict) or child.get("pid") != session["pid"]:
+        raise ValueError("Claude Code process does not match the Rex pane")
+    if not session.get("status"):
+        raise ValueError("Missing Claude Code status")
+    model_name = session.get("model")
+    if model_name is not None and (not isinstance(model_name, str) or not model_name.strip()):
+        raise ValueError("Malformed Claude Code model information")
+    return {
+        "idle": session["status"] == "idle",
+        "model": "claude-code/" + model_name if model_name else None,
+    }
+
+
 def claude_new(name, ref, directory, manager):
     if not shutil.which("claude"):
         raise SystemExit("Claude Code is not on PATH")
@@ -713,7 +756,7 @@ def rex_block():
     return os.environ["REX_BLOCK"]
 
 
-def spawn(name, ref, directory):
+def spawn(name, ref, directory, harness=None):
     name = name.lower()
     if not re.fullmatch("[a-z][a-z0-9]{0,15}-[1-9][0-9]{0,10}", name):
         raise SystemExit("Use a ticket ID such as APP-123. Any letters will do")
@@ -721,17 +764,26 @@ def spawn(name, ref, directory):
     if not Path(directory).is_dir():
         raise SystemExit(f"No such directory: {directory}")
     path = Path(directory).resolve()
-    if not is_claude(me):
+    home = "claude" if is_claude(me) else "pi" if is_pi(me) else "opencode"
+    if harness is None and home == "pi" and ref.startswith("claude-code/"):
+        harness, ref = "claude", ref.removeprefix("claude-code/")
+    elif harness is None:
+        harness = home
+    elif home == "opencode" or harness not in ("pi", "claude"):
+        raise SystemExit("Choose pi or claude from a Pi or Claude Code coordinator")
+    if harness == "claude":
+        claude_model(ref)
+    else:
         model(ref)
-        check_model("pi" if is_pi(me) else "opencode", ref, path)
+        check_model(harness, ref, path)
     with ownership_lock():
         if myself() != "coordinator":
             raise SystemExit("Only the coordinator creates ticket sessions")
         if db.execute("SELECT 1 FROM workers WHERE name=?", (name,)).fetchone():
             raise SystemExit("Ticket already registered; use attach if detached")
-        if is_claude(me):
+        if harness == "claude":
             claude_new(name, ref, path, me)
-        elif is_pi(me):
+        elif harness == "pi":
             pi_new(name, ref, path, me)
         else:
             session = api(
@@ -1314,7 +1366,7 @@ for action, fields, fn, about in [
         "make this OpenCode session the manager",
     ),
     ("handover", "session_id", handover, "give the fleet to another OpenCode session"),
-    ("spawn", "name model directory", spawn, "open a worker's tab for a ticket"),
+    ("spawn", "name model directory harness", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
     (
@@ -1348,6 +1400,12 @@ for action, fields, fn, about in [
             about = "always coordinator"
         elif field == "name" and action == "send":
             about = "ticket ID, or coordinator"
+        if field == "harness":
+            sub.add_argument(
+                "--harness", choices=("pi", "claude"),
+                help="default: same as coordinator, except Pi's claude-code/MODEL starts native Claude Code",
+            )
+            continue
         if field == "later":
             sub.add_argument(
                 "--later",
