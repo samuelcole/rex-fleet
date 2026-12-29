@@ -101,7 +101,7 @@ alone. Number the list from 1.
 
 For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
 A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
- the screenshots? 3. Translate the captions?” After “2 yes”, the next request
+the screenshots? 3. Translate the captions?” After “2 yes”, the next request
 is “1. Keep the old URL? 2. Translate the captions?”
 
 ## While workers run

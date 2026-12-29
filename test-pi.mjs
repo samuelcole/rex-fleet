@@ -13,6 +13,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   const sid = "pi_example";
   Object.assign(process.env, {
     REX_FLEET: "trial", REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address,
+    REX_FLEET_ROLE: "coordinator",
   });
   const handlers = {};
   const sent = [];
@@ -39,6 +40,9 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await handlers.session_start({}, ctx);
+  const { systemPrompt } = handlers.before_agent_start({ systemPrompt: "" });
+  assert.match(systemPrompt, /all open questions together/);
+  assert.match(systemPrompt, /partial answer.*restart at 1/);
   function request(action, params = {}) {
     return new Promise((resolve, reject) => {
       const socket = net.connect(address);

@@ -74,6 +74,12 @@ shell tool, which is how Fleet learns the session's ID:
 fleet.py --fleet my-project register coordinator
 ```
 
+OpenCode doesn't get a Fleet system prompt. Ask the coordinator to follow the
+[manager checklist](../MANAGER.md#asking-the-person): whenever it asks you for
+decisions, show all open questions together. Start at 1, keep numbers stable and
+append until you answer. After even a partial answer, restart at 1 with everything
+still open.
+
 `opencode models` shows the models you can use. If it warns that `REX_BLOCK` isn't
 set, OpenCode's background service didn't get the tab's environment, and `spawn` won't
 be able to open tabs. See [Troubleshooting](troubleshooting.md#rex_block-isnt-set).

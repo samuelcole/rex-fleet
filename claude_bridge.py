@@ -184,8 +184,11 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         "that need no reply, plain send for blockers and questions, and chain checks "
         "in one script. The coordinator passes on the person's "
         "reply with answer TICKET QUESTION REPLY, quoted word for word. "
-        "It numbers open questions for the person from 1, keeps the numbers until "
-        "they reply, then starts again at 1. "
+        "Whenever asking the person for decisions, the coordinator lists all open "
+        "questions together from 1. Until they answer, it keeps numbers stable and "
+        "appends new questions. After even a partial answer, it restarts at 1 with "
+        "all remaining questions. It omits deferred items, leaves withdrawn numbers "
+        "unused, clarifies ambiguous replies and saves the list and numbers in private handoffs. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
     return cmd(
