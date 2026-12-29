@@ -111,6 +111,33 @@ class NamedTests(unittest.TestCase):
             claude_bridge.forget(state, sid, 5)
             self.assertEqual(run(state, "UserPromptSubmit"), (None, ""))
 
+    def test_claude_first_due_bundles_newer_mail_once(self):
+        sid = "claude_" + str(uuid.uuid4())
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("claude_bridge.time.time") as now,
+            patch.dict(os.environ),
+        ):
+            os.environ.pop("REX_FLEET_LATER_SECONDS", None)
+            fleet.state = Path(temp) / "fleets" / "trial"
+            folder, _ = claude_bridge.paths(fleet.state, sid)
+            with self.db:
+                self.db.executemany(
+                    "INSERT INTO workers VALUES(?,?,?,?)",
+                    [("coordinator", fleet.me, None, "m"), ("app-1", sid, fleet.me, "w")],
+                )
+            now.return_value = 1000
+            fleet.send("app-1", "first", later=True)
+            now.return_value = 1240
+            fleet.send("app-1", "second", later=True)
+            self.assertEqual(claude_bridge.until_due(folder), 60)
+            now.return_value = 1300
+            self.assertEqual(claude_bridge.until_due(folder), 0)
+            self.assertEqual(claude_bridge.take(folder, "mail", "later"), [1, 2])
+            now.return_value = 1540
+            self.assertIsNone(claude_bridge.until_due(folder))
+            self.assertEqual(claude_bridge.take(folder, "mail", "later"), [])
+
     def test_claude_held_marker_survives_a_concurrent_retry(self):
         sid = "claude_" + str(uuid.uuid4())
         replace = Path.replace
@@ -150,6 +177,9 @@ class NamedTests(unittest.TestCase):
         self.assertIn("UserPromptSubmit", settings["hooks"])
         manager = cmd.call_args.args
         self.assertIn("--session-id", manager)
+        prompt = manager[manager.index("--append-system-prompt") + 1]
+        self.assertIn("all open questions together", prompt)
+        self.assertRegex(prompt, "partial answer.*restarts at 1")
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-2", "sonnet", ".")
         worker = cmd.call_args.args
@@ -165,6 +195,10 @@ class NamedTests(unittest.TestCase):
         fleet.attach("app-2")
         self.assertIn("--resume", cmd.call_args.args)
         self.assertIn(fleet.worker("app-2")["sid"][7:], cmd.call_args.args)
+        with patch.object(fleet, 'me', fleet.worker('app-2')['sid']), patch.dict(os.environ, REX_BLOCK='b3'):
+            with fleet.db:
+                fleet.db.execute('UPDATE messages SET opened=CURRENT_TIMESTAMP WHERE recipient=?',(fleet.me,))
+            fleet.pre_closed()
         session = {
             "sessionId": fleet.worker("app-2")["sid"][7:],
             "pid": 42,
@@ -261,6 +295,8 @@ class NamedTests(unittest.TestCase):
             fleet.db.execute(
                 "INSERT INTO workers VALUES('app-1',?,?,'block:pi')", (sid, fleet.me)
             )
+        with patch.object(fleet, 'me', sid), patch.dict(os.environ, REX_BLOCK='block:pi'):
+            fleet.pre_closed()
         # Like Pi, this keeps running for a while after accepting the close.
         process = subprocess.Popen(
             [sys.executable, "-c", "import sys,time; sys.stdin.read(); time.sleep(.3)"],
@@ -369,6 +405,8 @@ class NamedTests(unittest.TestCase):
         call.assert_not_called()
         call.return_value = "vendor/new"
         fleet.manage("switch", "app-1", "vendor/new")
+        with patch.object(fleet, 'me', sid), patch.dict(os.environ, REX_BLOCK='block:worker'):
+            fleet.pre_closed()
         fleet.manage("close", "app-1")
         fleet.attach("app-1")
         self.assertEqual(launch.call_args.args[1]["model"], "vendor/new")

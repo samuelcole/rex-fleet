@@ -63,7 +63,8 @@ A real run at `dbeb16d`, with Pi 1.12.0 and Rex 1.0.1 on macOS. The evaluator wa
 What got in the way:
 
 - **There's no supported way to give a new coordinator its first prompt.** The evaluator put a
-  wrapper script around `pi` to do it. A person would paste it into the tab.
+  wrapper script around `pi` to do it. A person would paste it into the tab. `--prompt-file`
+  was added because of this.
 - **State always goes in the home directory.** The evaluator was told to keep its files in one
   folder, so it ran Fleet with a different `HOME`.
 - It read the source code and skipped `doctor`.

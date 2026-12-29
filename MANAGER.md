@@ -82,21 +82,27 @@ run never grants merge approval.
 
 ## Asking the person
 
-Number the open questions from 1, and keep those numbers until the person
-replies. They answer from a phone, or while another update arrives, so "2 yes"
-must mean the same thing in every message since their last reply.
+**Every time you ask for a decision, show all open questions together**, not
+just the new ones. The person should be able to answer from the latest message
+alone. Number the list from 1.
 
-- Until they reply, never renumber. Add a new question at the end, under the
+- Until they answer, never renumber. Add a new question at the end, under the
   next number. If one is withdrawn or changes in substance, leave its number
   unused and ask the new one under the next number.
-- After they answer, start again at 1 with whatever is still open or new.
+- Even if they answer only one, remove answered questions and restart at 1
+  with all remaining and new questions.
 - Leave out questions they've put off, such as until they're at their computer.
   Mention those separately, without a number.
 - Use numbers for nothing else in the same message. Use bullets for other lists.
-- Keep the current list and its numbers in the private handoff, so a new
-  manager or a compacted session carries on from there.
+- Save the full live list, its numbers and the next unused number in the private
+  handoff. A shift or compaction doesn't restart the numbering.
 - If a reply could fit more than one question or list, say how you read it
   before acting. Ask again if a wrong guess would be hard to undo.
+
+For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
+A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
+the screenshots? 3. Translate the captions?” After “2 yes”, the next request
+is “1. Keep the old URL? 2. Translate the captions?”
 
 ## While workers run
 
@@ -128,10 +134,33 @@ must mean the same thing in every message since their last reply.
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.
 
+## Keep open pull requests with open sessions
+
+Track every GitHub repository the fleet works in with `pr-track`. Run
+[`pr-check`](docs/commands.md#pull-request-ownership) at startup and handoff;
+keep `pr-watch` running during unattended work. Where publishing is authorized,
+ask workers to push the first coherent commit and open a draft immediately.
+Don't wait for tests or review. Say what remains unchecked and update the same
+PR as work proceeds. Respect privacy, no-push instructions and deployment gates.
+As soon as a PR opens, even a **draft**, use `pr-own` to name its open Pi or
+Claude Code session. Fleet cannot verify OpenCode tab identity for PR ownership.
+A session may cover several related PRs. A ticket number, a branch or an old
+transcript is not an owner.
+
+An open PR blocks the worker's pre-close even if approved or transferred.
+Transfer responsibility when needed, but don't assign work to the coordinator
+just to clear an alert. If the work is genuinely parked, close the PR with
+whatever approval the project requires. Keep the remote branch if the work
+may resume. Record the head and restart instructions. After a merge or close,
+run `pr-release`. Check coverage again when reopening a PR.
+
 ## Finish a ticket
 
-The manager closes finished worker tabs without another request. Check the
-latest ticket update for an explicit safe-to-exit handoff. Someone continuing
+Never close a worker without completed project pre-close. Check GitHub for
+all its PRs across repos, including drafts, before cleanup and again before
+marking the session safe. Stop if any are open or unverifiable. After its
+final handoff the worker itself runs `pre-closed`. Verify its record in
+`status` and the latest ticket update for an explicit safe-to-exit handoff. Someone continuing
 from the ticket should be able to find:
 
 - the outcome, branch, commit, worktree and whether changes were pushed;

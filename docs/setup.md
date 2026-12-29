@@ -5,7 +5,8 @@ For people, and for agents setting Fleet up on someone's behalf.
 **Agents:** work through the steps in order. Explain what's missing and ask before
 installing anything, signing in or changing global configuration. Never answer a trust
 or permission prompt for the person. Starting a coordinator assigns no work, so stop
-once it's running.
+once it's running. If the person also asked for work to begin, pass their instructions
+with [`--prompt-file`](commands.md#starting-with-a-prompt).
 
 ## 1. Get a checkout
 
@@ -73,6 +74,12 @@ shell tool, which is how Fleet learns the session's ID:
 ```sh
 fleet.py --fleet my-project register coordinator
 ```
+
+OpenCode doesn't get a Fleet system prompt. Ask the coordinator to follow the
+[manager checklist](../MANAGER.md#asking-the-person): whenever it asks you for
+decisions, show all open questions together. Start at 1, keep numbers stable and
+append until you answer. After even a partial answer, restart at 1 with everything
+still open.
 
 `opencode models` shows the models you can use. If it warns that `REX_BLOCK` isn't
 set, OpenCode's background service didn't get the tab's environment, and `spawn` won't

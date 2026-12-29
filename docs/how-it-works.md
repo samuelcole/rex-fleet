@@ -6,7 +6,7 @@ running in the background except the sessions themselves.
 ```text
    coordinator tab                              worker tab
   ┌────────────────┐   fleet.py assign      ┌────────────────┐
-  │ your harness   │ ──────┐      ┌───────▶ │ same harness   │
+  │ your harness   │ ──────┐      ┌───────▶ │ worker harness │
   └────────────────┘       ▼      │ notice  └────────────────┘
           ▲            SQLite file              │
           └─────────── one per fleet ◀──────────┘ fleet.py send
@@ -15,6 +15,7 @@ running in the background except the sessions themselves.
 | File | Purpose |
 | --- | --- |
 | `fleet.py` | Commands, database, OpenCode support |
+| `pulls.py` | [PR ownership](commands.md#pull-request-ownership), GitHub inventory and session checks |
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
 | `doctor.py` | The read-only setup check |
@@ -70,8 +71,17 @@ notice and `read` say it's the session's own mail, not a person's words or an ap
 
 Every notice starts a model turn, which is costly in a long session. `send --later`
 stores the mail, readable at once, but holds its notice. The recipient gets it with its
-next run, or after 30 minutes if nothing else wakes it. `status` shows how much held
-mail is unread. Plain `send`, `assign` and `answer` are never held.
+next run. If nothing else wakes it, the first notice becomes due after **five
+minutes** by default. That wake includes newer pending notices; they don't reset
+the first deadline. This is not a delivery guarantee: the session must be running
+and normal idle and burst delays still apply. `status` shows unread held mail.
+Plain `send`, `assign` and `answer` are never held.
+
+To change the delay for new Pi or Claude Code mail, set `REX_FLEET_LATER_SECONDS`
+in the **sender's** environment (1–86400 whole seconds). For example, prefix a
+`send --later` command with `REX_FLEET_LATER_SECONDS=1800` for the old delay.
+No receiver restart is needed to change this setting. Existing mail keeps its
+stored deadline across retries and restarts, but can join an earlier wake.
 
 - **Pi** adds it to a run that's already going, or to the next one. A reopened session
   asks for its held mail again.
@@ -81,8 +91,8 @@ mail is unread. Plain `send`, `assign` and `answer` are never held.
   on the same background hook, with the same 24-hour limit.
 - **OpenCode** can't hold mail, so `--later` delivers it normally and says so.
 
-Sessions opened before this version need reopening. Until then, Pi delivers `--later`
-mail normally, and Claude Code doesn't add it to your prompts.
+Sessions opened before Fleet added held mail need reopening. Until then, Pi delivers
+`--later` mail normally, and Claude Code doesn't add it to your prompts.
 
 ## Trust
 

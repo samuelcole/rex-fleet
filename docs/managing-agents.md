@@ -47,9 +47,10 @@ check at the end of the day that none were lost.
 **Expect interruptions.** Machines restart and usage limits hit. A ticket should always say
 what's done, where it is and what's next, so that another session can continue.
 
-**Ask once, with numbers.** Collect questions for the person into one short list, each
-with a recommendation. Keep each number the same until they reply, so "2 yes" can't be
-misread.
+**Show the [whole list](../MANAGER.md#asking-the-person) every time you ask.** Include
+all open questions, each with a recommendation. Start at 1. Keep numbers stable and
+append new questions until the person answers. Even after a partial answer, restart
+at 1 with everything still open.
 
 **Plan unattended work backwards.** Start from when you'll be back. Leave time for
 combining and checking, park anything blocked, and aim to come back to one decision:

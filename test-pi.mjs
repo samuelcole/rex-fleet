@@ -13,6 +13,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   const sid = "pi_example";
   Object.assign(process.env, {
     REX_FLEET: "trial", REX_FLEET_PI_SESSION: sid, REX_FLEET_SOCKET: address,
+    REX_FLEET_ROLE: "coordinator",
   });
   const handlers = {};
   const sent = [];
@@ -39,6 +40,9 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await handlers.session_start({}, ctx);
+  const { systemPrompt } = handlers.before_agent_start({ systemPrompt: "" });
+  assert.match(systemPrompt, /all open questions together/);
+  assert.match(systemPrompt, /partial answer.*restart at 1/);
   function request(action, params = {}) {
     return new Promise((resolve, reject) => {
       const socket = net.connect(address);
@@ -197,13 +201,17 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.equal(sent.length, 8);
   assert.equal(sent[7][0].content, "Later 52\n\nRead 53");
   reply("stop");
-  // Nothing else wakes Pi: the time limit does.
-  await request("notice", { notice: later(54, Date.now() + 1_800_000) });
-  t.mock.timers.tick(1_700_000);
+  // Newer mail joins the first wake without extending its deadline.
+  await request("notice", { notice: later(54, Date.now() + 300_000) });
+  t.mock.timers.tick(240_000);
+  await request("notice", { notice: later(56, Date.now() + 300_000) });
+  t.mock.timers.tick(59_000);
   assert.equal(sent.length, 8);
-  t.mock.timers.tick(200_000);
+  t.mock.timers.tick(6_000); // deadline plus quiet interval
   assert.equal(sent.length, 9);
-  assert.equal(sent[8][0].content, "Later 54");
+  assert.equal(sent[8][0].content, "Later 54\n\nLater 56");
+  t.mock.timers.tick(300_000);
+  assert.equal(sent.length, 9);
   reply("stop");
   // A reopened session gets back what it was holding.
   assert.deepEqual(commands[0], ["--fleet", "trial", "held"]);

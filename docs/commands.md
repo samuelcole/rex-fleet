@@ -12,6 +12,7 @@ one. `--fleet NAME` goes before the command. You can set `REX_FLEET` instead.
 | `status` | Show session IDs, models, activity and recorded tabs. Inside a session, also its recent mail. |
 | `pi-start MODEL DIRECTORY` | Start a fleet with a Pi coordinator. Needs `--fleet`. |
 | `claude-start MODEL DIRECTORY` | Start a fleet with a Claude Code coordinator. Needs `--fleet`. |
+| `--prompt-file FILE` | Add to `pi-start` or `claude-start` to give the coordinator its first prompt, so it starts work. |
 | `pi-resume`, `claude-resume` | Reopen a stopped coordinator with its history. |
 
 Resume an OpenCode coordinator with `opencode --session SESSION_ID` in Rex. `status`
@@ -22,18 +23,19 @@ shows the ID.
 | Command | Effect |
 | --- | --- |
 | `register coordinator` | Make the current OpenCode session the coordinator. |
-| `spawn TICKET MODEL DIRECTORY` | Open a worker's tab. The directory must exist. |
+| `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
-| `send --later NAME 'message'` | Send mail that needs no reply, without [starting a turn](how-it-works.md#held-mail) for it. |
+| `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
 | `read 7` | Read incoming mail 7 again. |
 | `notify 7` | Send the notice for your unread outgoing mail 7 again. |
 | `held` | Print the notices for your held mail. Pi's extension runs this when it opens. |
 | `switch TICKET MODEL` | Change an idle Pi or OpenCode worker's model for its next turn. |
-| `close TICKET` | Close an idle worker's tab and keep its history. |
+| `pre-closed` | Worker: attest that project pre-close and handoff are complete. |
+| `close TICKET` | Close a pre-closed idle worker's tab and keep its history. |
 | `attach TICKET` | Reopen a closed worker with its history. |
 | `shift FILE [MODEL]` | Open a fresh Pi tab for a [shift](#change-coordinators). |
 | `shift-check`, `shift-accept` | Preview the handoff, then take over from the new Pi tab. |
@@ -48,6 +50,21 @@ Models: `provider/model` for Pi and OpenCode, with an optional `#variant` in Ope
 Claude Code takes its own names, such as `sonnet`. Fleet checks Pi and OpenCode models
 against the harness's list before it opens a tab.
 
+## Starting with a prompt
+
+```sh
+fleet.py --fleet my-project pi-start openai/gpt-5.4-mini ~/code/my-project --prompt-file brief.md
+```
+
+This is for scripts, and for agents that start a fleet for you. Use up to 8,000 characters,
+and leave out secrets: the text goes on the harness's command line. Fleet can't tell who
+wrote the file, so the coordinator is told that it may come from an agent and approves
+nothing reserved for a person. To give instructions as yourself, type them in the
+coordinator's tab.
+
+If the tab never opened, run the whole command again. If you declined Claude Code's trust
+prompt, `claude-resume` doesn't bring the prompt back, so paste it into the tab.
+
 ## Several fleets
 
 Without `--fleet`, commands use the fleet called `default`, which only OpenCode can
@@ -60,6 +77,12 @@ not inherit a tab's environment. Fleets share your account and machine, so coord
 worktrees, claims and builds between them yourself.
 
 ## Delegating a ticket
+
+### Worker harnesses
+
+Pi and Claude Code coordinators can choose either local harness. Install and configure both first. Use `spawn app-1 opus /path/to/worktree --harness claude` for interactive Claude Code, or `spawn app-2 provider/model /another/worktree --harness pi` for Pi. Commands are arguments to `fleet.py --fleet NAME`. The worker receives mail and replies through its own harness. Never type into its tab.
+
+By default a worker uses the coordinator's harness, with one exception: a Pi coordinator's `claude-code/MODEL` now launches native Claude Code with `--model MODEL`. Use `--harness pi` to keep that provider in Pi. An unavailable harness is an error, not a fallback. Attach resumes the original session; no history is moved. Changing a Pi model doesn't change harness. OpenCode stays separate. Independent `review` still uses Pi.
 
 Give each coding worker an existing Git worktree of its own. After `spawn`, use
 `assign` for the brief and `send` for everything else. Every mail starts a model turn,
@@ -77,8 +100,9 @@ comes from the current coordinator. Only a worker's newest assignment can be rea
 
 ## Passing on an answer
 
-Workers send the coordinator their questions for the person. The coordinator asks,
-with a recommendation, then passes on the reply:
+Workers send the coordinator their questions for the person. The coordinator asks
+[all open questions together](../MANAGER.md#asking-the-person), each with a
+recommendation, then passes on each relevant reply separately:
 
 ```sh
 fleet.py --fleet my-project answer APP-12 'Is "Still opening…" OK for a task that is loading?' 'yes'
@@ -93,10 +117,71 @@ worker with an open tab.
 Fleet can't check what the person said. `human_authority` stays `false`, and the worker
 relies on the coordinator's quote.
 
+## Pull request ownership
+
+From the coordinator, list the GitHub repositories this fleet covers. Use a
+recent `gh` authenticated for github.com with read access to each repository.
+The list is fleet-local and additive. No repository is inferred from the
+working directory. Fleets without GitHub need not use these commands.
+
+```sh
+python3 fleet.py --fleet demo pr-track example/app example/library
+python3 fleet.py --fleet demo pr-check
+python3 fleet.py --fleet demo pr-own app-1 example/app#17 example/library#3
+python3 fleet.py --fleet demo pr-check
+python3 fleet.py --fleet demo pr-watch
+```
+
+`pr-check` reads every page of open PRs, including drafts. It exits nonzero
+for missing owners, detached or unresponsive sessions, or an incomplete GitHub
+read. For a full page or multiple pages it reads again in reverse order and
+requires the same PRs and draft states. This can catch PRs skipped as pages
+shift, but GitHub doesn't provide an atomic snapshot. Retry after changes.
+Idle is fine. An empty database is not a clean check. `pr-own` verifies every
+PR in the batch is open before recording or transferring responsibility locally.
+Follow it with `pr-check`. It doesn't send a brief or grant approval.
+If another tracking, assignment or release command finishes during GitHub
+verification, retry the interrupted assignment, release, coverage check or
+worker close. The watch reports the change instead of a stale inventory.
+
+Only Pi and Claude Code sessions can own PRs. This includes `coordinator` for
+work the manager owns directly. That role follows handover; worker links pin
+the session ID. Fleet can't tell which session an OpenCode tab is showing:
+an unarchived session can outlive a tab switch. OpenCode coordinators and
+workers therefore cannot satisfy coverage. In an OpenCode-only fleet, don't
+enable tracking expecting to close workers while PRs are open.
+
+`pr-watch` is a foreground loop, not a service. It checks immediately and then
+five minutes after each pass. It mails the coordinator when the set of gaps
+changes, not on every poll. Stop with Ctrl-C. Restart after a shift or restart
+of the machine. Polling cannot prevent someone closing a tab outside Fleet or
+opening a PR on GitHub. Check again before signing off. GitHub errors mean
+unknown coverage, not that any PR has closed.
+
+Fleet's `close` requires a successful fresh check if repositories are tracked.
+An open PR blocks pre-close for every worker linked to it, even after a
+transfer with `pr-own`. If work is parked, close the PR under the
+project's rules; the remote branch can stay. After closure or merge, run
+`python3 fleet.py --fleet demo pr-release example/app#17` to confirm the
+closed state and remove the link. These commands never write to GitHub.
+
 ## Closing finished workers
 
-Coordinators close finished workers' tabs without being asked. First they check the
-handoff, the saved work and evidence, that claims are released and that jobs have
+Never close a worker without completed pre-close. Before cleanup and again
+before declaring it safe, the worker checks all its PRs on GitHub. Drafts and
+approved PRs count. If any are open or unverifiable, stop. Follow the project's
+pre-close procedure, including any required permission. Without a project skill,
+complete the handoff checks below. Read outstanding mail and send the final
+report **before** running `python3 fleet.py --fleet demo pre-closed` as the worker.
+This records completion; it does not perform cleanup, grant approval or close a tab.
+
+Run `pre-closed` in the worker's current Rex tab. Pi and Claude Code check
+`REX_BLOCK` against the registered tab. OpenCode's shared service may inherit
+another tab's environment: use `pre-closed --block ID` with the current worker
+tab ID confirmed by the coordinator. The record is tied to the session and tab. New Fleet mail to or from the worker,
+a model switch or a new PR assignment clears it. Work started outside Fleet
+is not detectable: always check for later activity. The coordinator verifies
+`Pre-closed:` in `status`, the handoff, the saved work and evidence, that claims are released and that jobs have
 stopped. Then they confirm that the session is idle, look at the pane for questions or
 permission dialogs, and match the ticket's label and block ID before running
 `close TICKET`. If anything is unclear, the tab stays open. Never close personal
@@ -164,7 +249,11 @@ exact keys with nonempty strings; use `none` where there's nothing to report:
 }
 ```
 
-Keep question numbers. Link lasting decisions and original evidence for any unused
+In `questions`, save the [full list of open questions](../MANAGER.md#asking-the-person)
+with current numbers and the next unused number. Note deferrals separately. A shift
+isn't an answer: continue the same list.
+
+Link lasting decisions and original evidence for any unused
 approval, including the person's words and exact commit. Verify it independently or
 ask again. **Neither the handoff nor mail grants authority.** Leave out secrets.
 
@@ -208,8 +297,9 @@ start a separate top-level OpenCode session in Rex. Confirm its `OPENCODE_SESSIO
 with the person running it. Don't register it as a worker, or accept a target ID only
 from agent mail.
 
-1. Save a private handoff with outstanding decisions, worktrees and ticket status. The
-   new session doesn't inherit the chat history, inbox or permissions.
+1. Save a private handoff with the full list of open questions, current numbers,
+   next unused number, deferrals, worktrees and ticket status. Continue that list
+   in the new session. It doesn't inherit the chat history, inbox or permissions.
 2. In the **current coordinator**, run `handover SESSION_ID` with the new session's full
    ID. If it reports unread mail, read that and update the handoff first.
 3. In the new session, run `status`. Check the coordinator ID and ticket list before

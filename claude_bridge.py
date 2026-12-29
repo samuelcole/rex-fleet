@@ -159,7 +159,7 @@ def has_history(sid):
     return not projects.is_dir() or any(projects.glob(f"*/{sid[7:]}.jsonl"))
 
 
-def launch(state, info, fleet, label, parent, cmd, resume):
+def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
     sid = info["sid"]
     if sid in active(cmd):
         raise SystemExit("Claude Code session already running")
@@ -176,7 +176,7 @@ def launch(state, info, fleet, label, parent, cmd, resume):
     hooks = {name: [{"hooks": [wake_hook]}] for name in ("SessionStart", "Stop")}
     for name in ("UserPromptSubmit", "SessionEnd"):
         hooks[name] = [{"hooks": [{"type": "command", "command": command}]}]
-    prompt = (
+    rules = (
         f"Rex Fleet {label}. Use python3 {shlex.quote(str(cli))} --fleet {fleet} status. "
         "The coordinator uses spawn TICKET MODEL DIRECTORY, then assign TICKET BRIEF. "
         "It may start tickets without asking the person each time. "
@@ -184,8 +184,11 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         "that need no reply, plain send for blockers and questions, and chain checks "
         "in one script. The coordinator passes on the person's "
         "reply with answer TICKET QUESTION REPLY, quoted word for word. "
-        "It numbers open questions for the person from 1, keeps the numbers until "
-        "they reply, then starts again at 1. "
+        "Whenever asking the person for decisions, the coordinator lists all open "
+        "questions together from 1. Until they answer, it keeps numbers stable and "
+        "appends new questions. After even a partial answer, it restarts at 1 with "
+        "all remaining questions. It omits deferred items, leaves withdrawn numbers "
+        "unused, clarifies ambiguous replies and saves the list and numbers in private handoffs. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
     return cmd(
@@ -203,6 +206,12 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         f"REX_FLEET={fleet}",
         "--env",
         f"REX_FLEET_CLAUDE_SESSION={sid}",
+        "--env",
+        "REX_FLEET_PI_SESSION=",
+        "--env",
+        "REX_FLEET_SOCKET=",
+        "--env",
+        f"REX_FLEET_ROLE={label.split(':', 1)[-1]}",
         "--",
         shutil.which("claude"),
         "--resume" if resume and has_history(sid) else "--session-id",
@@ -214,7 +223,8 @@ def launch(state, info, fleet, label, parent, cmd, resume):
         "--settings",
         json.dumps({"hooks": hooks}),
         "--append-system-prompt",
-        prompt,
+        rules,
+        *([prompt] if prompt else []),
     )["block_ids"][0]
 
 
