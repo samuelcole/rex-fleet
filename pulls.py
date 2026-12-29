@@ -220,6 +220,7 @@ def guard(f, name):
 
 def inspect(f):
     manager(f)
+    expected = revision(f)
     repos = tracked(f)
     if not repos:
         raise SystemExit("Run pr-track OWNER/REPO first")
@@ -257,6 +258,8 @@ def inspect(f):
         for n in sorted(owners.keys() - opened.keys()):
             report.append(f"{repo}#{n}: not listed; confirm with pr-release")
     manager(f)
+    if revision(f) != expected:
+        return [], ["PR tracking changed during inspection; retry pr-check"]
     return report, problems
 
 
@@ -266,7 +269,7 @@ def check(f):
         print(line)
     if problems:
         raise SystemExit(
-            "PR coverage incomplete; use pr-own or restore the session and recheck"
+            "PR coverage incomplete; resolve the reported problems and retry pr-check"
         )
     print("All listed open PRs have open sessions.")
 

@@ -26,6 +26,7 @@ class PullTests(unittest.TestCase):
         db.commit()
         self.addCleanup(db.close)
         self.addCleanup(patch.stopall)
+        patch.dict(fleet.os.environ, REX_BLOCK="a").start()
         patch.object(fleet, "db", db, create=True).start()
         patch.object(fleet, "me", "pi_manager", create=True).start()
         self.pi = patch.object(fleet, "pi_call", return_value={"idle": True}).start()
@@ -171,6 +172,32 @@ class PullTests(unittest.TestCase):
             pulls.own(fleet, "app-1", ["a/b#1", "a/b#2"])
         pulls.guard(fleet, "app-1")
         self.assertFalse(fleet.db.execute("SELECT 1 FROM pr_owners").fetchone())
+
+    def test_old_tab_cannot_attest_to_replacement_tab(self):
+        with fleet.db:
+            fleet.db.execute("UPDATE workers SET block='replacement' WHERE name='app-1'")
+        with patch.object(fleet, "me", "pi_one"):
+            with self.assertRaisesRegex(SystemExit, "current"):
+                fleet.pre_closed()
+            self.assertIsNone(fleet.db.execute("SELECT 1 FROM preclosed").fetchone())
+            with patch.dict(fleet.os.environ, REX_BLOCK="replacement"):
+                fleet.pre_closed()
+
+    def test_track_during_check_and_watch_invalidates_inventory(self):
+        def fetch(*args):
+            pulls.track(fleet, ["a/c"])
+            return ["[]"]
+
+        self.gh.side_effect = fetch
+        with self.assertRaisesRegex(SystemExit, "coverage incomplete"):
+            pulls.check(fleet)
+        with (
+            patch.object(fleet, "send") as send,
+            patch.object(pulls.time, "sleep", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            pulls.watch(fleet)
+        self.assertIn("retry", send.call_args.args[1])
 
     def test_track_during_close_requires_new_check(self):
         with patch.object(fleet, "me", "pi_one"):

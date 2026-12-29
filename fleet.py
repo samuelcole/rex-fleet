@@ -693,6 +693,8 @@ def pre_closed():
     row = worker(myself())
     if row['name'] == 'coordinator' or not row['block']:
         raise SystemExit('Only an attached worker can record its own pre-close')
+    if rex_block() != row["block"]:
+        raise SystemExit("Run pre-closed from this worker's current Rex tab")
     pulls.guard(sys.modules[__name__], row['name'])
     if db.execute('SELECT 1 FROM messages WHERE recipient=? AND opened IS NULL', (me,)).fetchone():
         raise SystemExit('Read outstanding mail and finish the handoff first')

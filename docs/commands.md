@@ -117,7 +117,8 @@ Idle is fine. An empty database is not a clean check. `pr-own` verifies every
 PR in the batch is open before recording or transferring responsibility locally.
 Follow it with `pr-check`. It doesn't send a brief or grant approval.
 If another tracking, assignment or release command finishes during GitHub
-verification, retry the interrupted assignment, release or worker close.
+verification, retry the interrupted assignment, release, coverage check or
+worker close. The watch reports the change instead of a stale inventory.
 
 Only Pi and Claude Code sessions can own PRs. This includes `coordinator` for
 work the manager owns directly. That role follows handover; worker links pin
@@ -150,7 +151,9 @@ complete the handoff checks below. Read outstanding mail and send the final
 report **before** running `python3 fleet.py --fleet demo pre-closed` as the worker.
 This records completion; it does not perform cleanup, grant approval or close a tab.
 
-The record is tied to the session and tab. New Fleet mail to or from the worker,
+Run `pre-closed` in the worker's current Rex tab. Fleet checks `REX_BLOCK`
+against the registered tab so a script from a previous attachment can't
+attest for its replacement. The record is tied to the session and tab. New Fleet mail to or from the worker,
 a model switch or a new PR assignment clears it. Work started outside Fleet
 is not detectable: always check for later activity. The coordinator verifies
 `Pre-closed:` in `status`, the handoff, the saved work and evidence, that claims are released and that jobs have

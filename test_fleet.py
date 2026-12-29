@@ -110,7 +110,7 @@ class FleetTests(unittest.TestCase):
         self.api.return_value = {}
         with self.assertRaisesRegex(SystemExit, 'pre-closed'):
             fleet.manage('close','APP-3')
-        with patch.object(fleet, 'me', 'ses_new'):
+        with patch.object(fleet, 'me', 'ses_new'), patch.dict(fleet.os.environ, REX_BLOCK='block:new'):
             fleet.pre_closed()
         self.cmd.return_value = {"child": {"name": "opencode"}}
         with patch("fleet.subprocess.run") as run:

@@ -165,7 +165,7 @@ class NamedTests(unittest.TestCase):
         fleet.attach("app-2")
         self.assertIn("--resume", cmd.call_args.args)
         self.assertIn(fleet.worker("app-2")["sid"][7:], cmd.call_args.args)
-        with patch.object(fleet, 'me', fleet.worker('app-2')['sid']):
+        with patch.object(fleet, 'me', fleet.worker('app-2')['sid']), patch.dict(os.environ, REX_BLOCK='b3'):
             with fleet.db:
                 fleet.db.execute('UPDATE messages SET opened=CURRENT_TIMESTAMP WHERE recipient=?',(fleet.me,))
             fleet.pre_closed()
@@ -265,7 +265,7 @@ class NamedTests(unittest.TestCase):
             fleet.db.execute(
                 "INSERT INTO workers VALUES('app-1',?,?,'block:pi')", (sid, fleet.me)
             )
-        with patch.object(fleet, 'me', sid):
+        with patch.object(fleet, 'me', sid), patch.dict(os.environ, REX_BLOCK='block:pi'):
             fleet.pre_closed()
         # Like Pi, this keeps running for a while after accepting the close.
         process = subprocess.Popen(
@@ -375,7 +375,7 @@ class NamedTests(unittest.TestCase):
         call.assert_not_called()
         call.return_value = "vendor/new"
         fleet.manage("switch", "app-1", "vendor/new")
-        with patch.object(fleet, 'me',sid):
+        with patch.object(fleet, 'me', sid), patch.dict(os.environ, REX_BLOCK='block:worker'):
             fleet.pre_closed()
         fleet.manage("close", "app-1")
         fleet.attach("app-1")
