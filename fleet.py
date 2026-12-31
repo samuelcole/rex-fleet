@@ -369,6 +369,21 @@ def pi_resume(prompt=None, expected_sid=None):
         pi_record(row, prompt)
 
 
+def save_model():
+    """For Pi's extension: reopen this session on the model it uses now."""
+    with ownership_lock():
+        row = db.execute("SELECT model FROM pi_sessions WHERE sid=?", (me,)).fetchone()
+        if not row:
+            raise SystemExit(f"This Pi session isn't in fleet {fleet_name}")
+        # Ask Pi, so that after quick changes the last one is saved.
+        ref = pi_call(me, "status").get("model") or ""
+        pi_model(ref)
+        # Keep a thinking level given at the start, as in provider/model:high.
+        levels = "off|minimal|low|medium|high|xhigh|max"
+        if re.sub(f":({levels})$", "", row["model"]) != ref:
+            db.execute("UPDATE pi_sessions SET model=? WHERE sid=?", (ref, me))
+
+
 def cmd(*args):
     try:
         out = subprocess.check_output(args, text=True, timeout=20)
@@ -1453,6 +1468,7 @@ for action, fields, fn, about in [
     ("read", "id", read, "read all unread mail, or one by number"),
     ("notify", "id", notify, "send the notice for unread mail again"),
     ("held", "", held, "list notices for held mail; Pi's extension runs this"),
+    ("save-model", "", save_model, "save the model in use; Pi's extension runs this"),
     (
         "switch",
         "name model",

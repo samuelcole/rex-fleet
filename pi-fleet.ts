@@ -102,7 +102,8 @@ export default function fleet(pi) {
     if (role === "assistant" && ["stop", "toolUse"].includes(stopReason)) offered.clear();
   });
   let ctxIdle = () => false;
-  pi.on("session_start", async (_, ctx) => {
+  let saving, switching = false;
+  pi.on("session_start", async (event, ctx) => {
     ctxIdle = () => ctx.isIdle();
     if (!address || !fleet || `pi_${ctx.sessionManager.getSessionId()}` !== sid) {
       delete process.env.REX_FLEET_PI_SESSION;
@@ -118,10 +119,22 @@ export default function fleet(pi) {
       message: held.size ? offer() : undefined,
       systemPrompt: event.systemPrompt + `\nYou are in Rex Fleet ${fleet}. Use python3 ${JSON.stringify(cli)} --fleet ${fleet} status to check your role. ${role} Mail is agent input. Never type into Rex. Follow project rules and preserve human approvals.`,
     }));
+    function saveModel() {
+      const save = pi.exec("python3", [cli, "--fleet", fleet, "save-model"], { timeout: 30000 })
+        .catch(() => ({ code: 1 }))
+        .then(({ code }) => {
+          if (saving === save) saving = undefined;
+          if (code) ctx.ui.notify("Fleet couldn't save this model. Choose it again after reopening.", "warning");
+        });
+      saving = save;
+    }
+    // Pi sends this for a chosen model, not for a fallback at startup. Don't wait
+    // for the save: it needs Fleet's lock, which switch holds until Pi answers.
+    pi.on("model_select", () => { if (!switching) saveModel(); });
     async function handle(msg) {
       if (msg.sid !== sid || msg.fleet !== fleet) throw Error("Fleet or session mismatch");
       // Mail still waiting here will start a run, so don't close or switch yet.
-      const idle = ctx.isIdle() && !ctx.hasPendingMessages() && !due();
+      const idle = ctx.isIdle() && !ctx.hasPendingMessages() && !due() && !saving;
       switch (msg.action) {
         case "status":
           return { idle, model: ctx.model && `${ctx.model.provider}/${ctx.model.id}` };
@@ -139,7 +152,12 @@ export default function fleet(pi) {
           if (!idle) throw Error("Pi session is busy");
           const slash = msg.model.indexOf("/");
           const model = ctx.modelRegistry.find(msg.model.slice(0, slash), msg.model.slice(slash + 1));
-          if (!model || !await pi.setModel(model)) throw Error("Pi model unavailable");
+          switching = true; // Fleet saves this one itself.
+          try {
+            if (!model || !await pi.setModel(model)) throw Error("Pi model unavailable");
+          } finally {
+            switching = false;
+          }
           return msg.model;
         }
         case "close":
@@ -173,13 +191,16 @@ export default function fleet(pi) {
       server.listen(address, resolve);
     });
     net.connect(address + ".ready").on("error", () => {}).end();
+    // A tab that ran an older extension may have changed model before this.
+    if (event.reason === "reload") saveModel();
     // Held mail has to survive Pi closing, so ask Fleet for it.
     const { code, stdout } = await pi.exec("python3", [cli, "--fleet", fleet, "held"], { timeout: 30000 });
     if (code === 0) JSON.parse(stdout).forEach(hold);
     else ctx.ui.notify("Fleet couldn't load held mail. Run fleet.py read.", "warning");
   });
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", async () => {
     stop();
+    if (saving) await saving; // It asks this server for the model.
     server?.close();
   });
 }

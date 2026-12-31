@@ -91,6 +91,9 @@ stored deadline across retries and restarts, but can join an earlier wake.
   on the same background hook, with the same 24-hour limit.
 - **OpenCode** can't hold mail, so `--later` delivers it normally and says so.
 
+When you change a Pi session's model in its tab, Fleet saves it and reopens the session
+on it. A tab opened before Fleet did this needs `/reload` once.
+
 Sessions opened before Fleet added held mail need reopening. Until then, Pi delivers
 `--later` mail normally, and Claude Code doesn't add it to your prompts.
 
