@@ -36,6 +36,7 @@ class SweepTest(unittest.TestCase):
         self.clock = self.patch(sweep.time, "monotonic", return_value=0)
         self.epoch = sweep.ownership()
         self.previous = {}
+        self.base = sweep.time.time()
 
     def patch(self, *args, **kwargs):
         obj = patch.object(*args, **kwargs)
@@ -52,14 +53,81 @@ class SweepTest(unittest.TestCase):
             )
         ]
 
-    def test_no_status_request_without_direct_mail(self):
+    def test_no_mail_reminder_without_direct_mail(self):
         self.db.execute("DELETE FROM messages WHERE id=2")
         self.db.commit()
         [body] = self.poll()
         self.assertIn("job-1 #1", body)
-        self.assertNotIn(
-            ("pi_two", "status"), [call.args for call in self.call.call_args_list]
-        )
+        self.assertNotIn("job-2", body)
+
+    def poll_at(self, tick):
+        """Like poll, with the wall clock and new mail's date moving too."""
+        last = self.db.execute("SELECT max(id) FROM messages").fetchone()[0]
+        with patch.object(sweep.time, "time", return_value=self.base + tick):
+            bodies = self.poll(tick)
+        with self.db:
+            self.db.execute(
+                "UPDATE messages SET created=datetime(?,'unixepoch') WHERE id>?",
+                (self.base + tick, last),
+            )
+        return bodies
+
+    def test_busy_an_hour_off_the_watchlist_reminds_once_per_stretch(self):
+        self.path.write_text("")
+        self.call.return_value = {"idle": False}
+        self.assertEqual(self.poll_at(0), [])
+        # Mail to a hung worker mustn't restart its clock.
+        with self.db:
+            self.db.execute(
+                "INSERT INTO messages(sender,recipient) VALUES('pi_main','pi_one')"
+            )
+        self.assertEqual(self.poll_at(3599), [])
+        [body] = self.poll_at(3600)
+        self.assertIn("job-1: busy", body)
+        self.assertIn("job-2: busy", body)
+        self.assertEqual(len(self.poll_at(7200)), 1)
+        self.call.return_value = {"idle": True}
+        self.assertEqual(len(self.poll_at(7500)), 1)
+        self.call.return_value = {"idle": False}
+        self.assertEqual(len(self.poll_at(7800)), 1)
+        self.assertEqual(len(self.poll_at(11399)), 1)
+        self.assertEqual(len(self.poll_at(11400)), 2)
+
+    def test_busy_reminder_follows_an_earlier_reminder_for_the_same_mail(self):
+        self.path.write_text("job-2")
+        self.call.return_value = {"idle": False}
+        [body] = self.poll_at(0)
+        self.assertIn("job-2 #2: report", body)
+        self.assertIn("job-2: busy", self.poll_at(3600)[1])
+
+    def test_a_missed_status_does_not_end_a_busy_stretch(self):
+        self.path.write_text("")
+        with self.db:
+            self.db.execute("DELETE FROM messages")
+        self.call.return_value = {"idle": False}
+        self.poll()
+        self.call.side_effect = TimeoutError
+        self.assertEqual(self.poll(3600), [])
+        self.call.side_effect = None
+        self.assertIn("job-1: busy", self.poll(3900)[0])
+
+    def test_an_offline_coordinator_does_not_stop_the_sweep(self):
+        def status(sid, action, **kwargs):
+            if action == "notice":
+                raise FileNotFoundError
+            return {"idle": True}
+
+        self.call.side_effect = status
+        self.assertEqual(len(self.poll()), 1)
+
+    def test_either_harness_can_run_it(self):
+        for name, sid in [("PI", "pi_main"), ("CLAUDE", "claude_main")]:
+            env = {f"REX_FLEET_{name}_SESSION": sid, "REX_FLEET": "t"}
+            with patch.dict(sweep.os.environ, env, clear=True):
+                self.assertTrue(sweep.identify())
+                self.assertEqual(fleet.me, sid)
+        with patch.dict(sweep.os.environ, {"REX_FLEET": "t"}, clear=True):
+            self.assertFalse(sweep.identify())
 
     def test_timeout_skips_only_that_ticket_until_next_poll(self):
         def status(sid, action, **kwargs):
@@ -80,7 +148,9 @@ class SweepTest(unittest.TestCase):
     def test_mail_arriving_during_status_does_not_inherit_idle_sample(self):
         self.path.write_text("job-1")
 
-        def new_mail(*args):
+        def new_mail(sid, action):
+            if sid != "pi_one":
+                return {"idle": True}
             self.db.execute(
                 "INSERT INTO messages(sender,recipient) VALUES('pi_main','pi_one')"
             )
@@ -186,9 +256,10 @@ class SweepTest(unittest.TestCase):
         self.db.execute("UPDATE workers SET manager='pi_other' WHERE name='job-1'")
         self.db.commit()
         self.assertEqual(self.poll(), [])
-        self.call.assert_not_called()
+        self.assertNotIn("pi_one", [call.args[0] for call in self.call.call_args_list])
         self.db.execute("UPDATE workers SET block=NULL WHERE name='job-2'")
         self.db.commit()
+        self.call.reset_mock()
         self.path.write_text("job-2")
         self.assertEqual(self.poll(), [])
         self.call.assert_not_called()

@@ -1,11 +1,13 @@
-# Optional coordinator reminders (Pi)
+# Optional coordinator reminders
 
 A coordinator can read a question, get interrupted and forget to reply. `sweep.py`
-checks the last exchange with each listed Pi ticket. Nothing starts automatically.
-Polling uses SQLite and local Pi status sockets, not a model. Sending a reminder
+checks the last exchange with each listed ticket, and looks for any worker that has been
+busy for an hour. It works for Pi and Claude Code. To keep it running, and bring it back
+after a reboot, use [`start`](start.md). Otherwise nothing starts automatically.
+Polling uses SQLite and local status checks, not a model. Sending a reminder
 can wake the coordinator and spend model tokens.
 
-From the **current Pi coordinator's shell tool**, in the rex-fleet checkout, put
+From the **current coordinator's shell tool**, in the rex-fleet checkout, put
 only active ticket names in a private file outside the repo. Use one file per
 fleet. For example:
 
@@ -34,8 +36,9 @@ Omit `--send` to preview throughout; previews aren't stored and can repeat.
 No scheduler, background service or recovery on exit is included.
 
 **Remove parked tickets from the file.** It's reread on each pass. Emptying it
-pauses checks. Missing, detached, non-Pi and differently managed tickets are
-ignored, as are tickets without direct mail with this coordinator. The script
+leaves only the busy check, which covers every attached worker. Missing, detached,
+OpenCode and differently managed tickets are ignored, and tickets without direct mail
+with this coordinator get only the busy check. The script
 can't infer a hold, a finished task or a background job from a tab's state.
 
 - A worker's latest report without a later reply qualifies after ten minutes,
@@ -46,6 +49,10 @@ can't infer a hold, a finished task or a background job from a tab's state.
   the list, a status timeout or a change of state. If new mail arrives during
   a status check, the next poll starts a fresh timer. A single check can't
   establish either duration.
+- **Any attached worker, listed or not,** qualifies after sixty minutes busy on one
+  stretch, in case a command hung. New mail doesn't restart this clock, and neither does
+  a status timeout. An idle or offline check does, and so does a new run. A short pause
+  between checks goes unseen. There's one reminder for each stretch.
 - The coordinator gets one bundle at most every fifteen minutes. A stored sweep
   mentioning that last message suppresses further reminders for it, even after a
   restart or status change. New direct mail makes the ticket eligible again.

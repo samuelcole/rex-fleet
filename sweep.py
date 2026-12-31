@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Foreground reminders for a Pi coordinator with Pi or Claude Code tickets."""
+"""Foreground reminders for a Pi or Claude Code coordinator about its tickets."""
 
 import argparse
 import os
@@ -14,9 +14,27 @@ import fleet
 PREFIX = "Automatic sweep (not approval or a restart request). Check mail, jobs and holds first.\n"
 
 
+def identify():
+    """Take the fleet and session from the environment. False if it's no coordinator's."""
+    fleet.me = os.getenv("REX_FLEET_CLAUDE_SESSION") or os.getenv(
+        "REX_FLEET_PI_SESSION"
+    )
+    fleet.fleet_name = os.getenv("REX_FLEET")
+    if (
+        not fleet.me
+        or not (fleet.is_pi(fleet.me) or fleet.is_claude(fleet.me))
+        or not fleet.fleet_name
+    ):
+        return False
+    fleet.state = fleet.registry(
+        fleet.fleet_name, Path.home() / ".local/share/rex-fleet"
+    )
+    return True
+
+
 def ownership():
     if fleet.worker("coordinator")["sid"] != fleet.me:
-        raise SystemExit("Not the current coordinator; start from its Pi session")
+        raise SystemExit("Not the current coordinator; start from its session")
     # Detect a shift and undo even if both happened between polls.
     started, undone, pending = fleet.db.execute(
         "SELECT count(started), count(undone), count(*) - count(started) FROM shifts"
@@ -28,15 +46,20 @@ def ownership():
     return started, undone
 
 
+def watched(path):
+    return set(path.read_text(encoding="utf-8").lower().split()) - {"coordinator"}
+
+
 def tickets(path):
-    names = set(path.read_text(encoding="utf-8").lower().split()) - {"coordinator"}
+    """Every attached ticket, and whether it's on the watchlist."""
+    names = watched(path)
     return {
-        name: (sid, block)
+        name: (sid, block, name in names)
         for name, sid, block in fleet.db.execute(
             "SELECT name,sid,block FROM workers WHERE manager=? AND block IS NOT NULL",
             (fleet.me,),
         )
-        if name in names and (fleet.is_pi(sid) or fleet.is_claude(sid))
+        if fleet.is_pi(sid) or fleet.is_claude(sid)
     }
 
 
@@ -71,16 +94,17 @@ def poll(path, epoch, previous, send):
             "Shift changed; restart the sweep from the current coordinator"
         )
     observed = {}
-    for name, ticket in tickets(path).items():
-        sid, _ = ticket
+    current = {}
+    for name, (sid, block, _) in tickets(path).items():
         last = latest(sid)
-        if not last:
-            continue
         try:
-            observed[ticket] = (last[0], mode(sid))
+            observed[sid, block] = (last[0] if last else None, mode(sid))
         except (TimeoutError, ValueError) as exc:
             print(f"{name}: skipping uncertain status ({exc})", flush=True)
-    current = {}
+            # Not answering doesn't show that a busy stretch ended.
+            stretch = (sid, block, "busy")
+            if stretch in previous:
+                current[stretch] = previous[stretch]
     alerts = []
     # Never resolve 'coordinator' through a separate CLI send: a retired session
     # can mail its successor. Recheck and store self-mail under the shift lock.
@@ -91,11 +115,20 @@ def poll(path, epoch, previous, send):
             )
         now = time.time()
         tick = time.monotonic()
-        for name, ticket in sorted(tickets(path).items()):
-            if ticket not in observed:
+        for name, (sid, block, listed) in sorted(tickets(path).items()):
+            if (sid, block) not in observed:
                 continue
-            sid, block = ticket
-            sampled_number, state = observed[ticket]
+            sampled_number, state = observed[sid, block]
+            if state == "busy":
+                # New mail doesn't restart this clock: a hung worker still gets some.
+                stretch = (sid, block, "busy")
+                current[stretch] = previous.get(stretch, (tick, int(now)))
+                began, since = current[stretch]
+                if tick - began >= 3600:
+                    why = "busy for at least 60 minutes; look for a hung command"
+                    alerts.append((f"{name}: ", why, since))
+            if not listed:
+                continue
             last = latest(sid)
             if not last or last[0] != sampled_number:
                 continue
@@ -131,7 +164,7 @@ def poll(path, epoch, previous, send):
             elif state == "idle" and elapsed >= 1800:
                 reason = "idle for at least 30 minutes"
             if reason:
-                alerts.append((f"{name} #{number}: ", reason))
+                alerts.append((f"{name} #{number}: ", reason, 0))
 
         # Self-mail is the durable receipt, even across restarts and concurrent
         # sweeps. A status change alone never re-arms a reminder for this mail.
@@ -150,12 +183,17 @@ def poll(path, epoch, previous, send):
                 if now - created < 900:
                     alerts = []
                     break
-                alerts = [(tag, why) for tag, why in alerts if "\n" + tag not in body]
+                # A busy reminder counts only for the stretch it was sent in.
+                alerts = [
+                    (tag, why, since)
+                    for tag, why, since in alerts
+                    if "\n" + tag not in body or created < since
+                ]
                 if not alerts:
                     break
         if alerts:
             body = PREFIX
-            for tag, reason in alerts:
+            for tag, reason, _ in alerts:
                 line = tag + reason + "\n"
                 if len(body) + len(line) > 8000:
                     break  # remaining tickets are eligible next time
@@ -175,7 +213,10 @@ def poll(path, epoch, previous, send):
             # A pending (not accepted) shift still leaves this inbox ours.
             # Finish delivery of committed mail before stopping the sweep.
             if fleet.worker("coordinator")["sid"] == fleet.me:
-                fleet.notify(number)
+                try:
+                    fleet.notify(number)
+                except (FileNotFoundError, ConnectionRefusedError):
+                    print("Coordinator offline; it can still read this", flush=True)
             ownership()
     return current
 
@@ -195,13 +236,8 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.minutes <= 2160:
         parser.error("use 0 to 2160 minutes")
-    fleet.me = os.getenv("REX_FLEET_PI_SESSION")
-    fleet.fleet_name = os.getenv("REX_FLEET")
-    if not fleet.me or not fleet.is_pi(fleet.me) or not fleet.fleet_name:
-        parser.error("run from a fleet Pi coordinator session")
-    fleet.state = fleet.registry(
-        fleet.fleet_name, Path.home() / ".local/share/rex-fleet"
-    )
+    if not identify():
+        parser.error("run from a fleet's Pi or Claude Code coordinator session")
     uri = (fleet.state / "fleet.sqlite3").as_uri() + (
         "?mode=rw" if args.send else "?mode=ro"
     )

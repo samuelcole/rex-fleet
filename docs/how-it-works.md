@@ -1,7 +1,8 @@
 # How it works
 
 Fleet is a command-line script that agents run with their shell tool. Nothing stays
-running in the background except the sessions themselves.
+running in the background except the sessions themselves, unless you turn on
+[`start`](start.md), which adds one process to keep your watchers running.
 
 ```text
    coordinator tab                              worker tab
@@ -18,6 +19,8 @@ running in the background except the sessions themselves.
 | `pulls.py` | [PR ownership](commands.md#pull-request-ownership), GitHub inventory and session checks |
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
+| `keeper.py` | [`start`](start.md): reopen the manager, and keep its watchers running |
+| `sweep.py`, `idle.py` | Optional [reminders](sweeps.md) and [capacity checks](capacity.md) |
 | `doctor.py` | The read-only setup check |
 | `review.py` | [Review](commands.md#review) |
 | `skills/rex-fleet` | Teaches an agent to find, start and run a fleet |

@@ -1360,6 +1360,8 @@ parser = argparse.ArgumentParser(
   fleet.py --fleet my-project claude-start sonnet ~/code/my-project
   fleet.py --fleet my-project register coordinator     (OpenCode, from its shell tool)
 
+After a restart, start reopens a fleet that has a start.json (docs/start.md).
+
 You run doctor, fleets, status and the start and resume commands from a Rex tab.
 Agents run the rest from their own sessions. Guide: docs/commands.md""",
 )
@@ -1539,6 +1541,16 @@ sub.add_argument(
 )
 
 
+for action, about in [
+    ("start", "reopen this fleet's manager if it's closed, and keep its watchers running"),
+    ("watchers", "show the manager, keeper and watchers; exit 1 if any is missing"),
+    ("watchers-stop", "stop the keeper and watchers; close no tab"),
+]:
+    commands.add_parser(
+        action, help=about, description=about.capitalize() + ". See docs/start.md."
+    )
+
+
 def fail(text):
     """Like parser.error, without printing the usage of every command."""
     parser.exit(2, f"fleet.py: {text}\n")
@@ -1555,6 +1567,10 @@ if __name__ == "__main__":
 
         os.umask(0o077)
         raise SystemExit(main(args))
+    if args.action in ("start", "watchers", "watchers-stop"):
+        from keeper import main
+
+        raise SystemExit(main(args.fleet, args.action))
     if args.action == "fleets":
         fleets()
         raise SystemExit

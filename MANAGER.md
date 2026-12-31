@@ -248,6 +248,8 @@ Keep a private handoff with outstanding decisions, limits, active claims,
 evidence locations and the next action per ticket. Inventory background jobs,
 watchers, locks and queues: record their owner, lifetime and how to check
 or resume them. Confirm what is still running before restarting anything.
+After a reboot, background scripts are gone even if the tabs came back. If the
+fleet has a [`start.json`](docs/start.md), check them with `watchers`.
 Stop only processes you own.
 
 After about eight hours or several compactions, suggest a [Pi shift](docs/commands.md#change-coordinators)

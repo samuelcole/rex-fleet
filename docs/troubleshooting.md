@@ -58,6 +58,8 @@ finished and `close` still refuses, close it in Rex yourself.
 
 Rex can bring back tabs, and each harness keeps its conversations. Check `status` and the
 tabs before reopening anything, so that you don't run the same session twice.
+Reminders and other background scripts don't come back by themselves. [`start`](start.md)
+reopens the coordinator and restarts them.
 
 ## Reporting a bug
 
