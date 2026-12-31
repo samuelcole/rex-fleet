@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+import contextlib
+import io
 import sqlite3
 import tempfile
 import unittest
@@ -13,6 +15,10 @@ class SweepTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        # Its stand-in sessions' notices look like real ones in a live session.
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
         self.path = Path(tmp.name) / "active"
         self.path.write_text("job-1 job-2")
         self.db = sqlite3.connect(":memory:")

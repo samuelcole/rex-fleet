@@ -234,7 +234,8 @@ class FirstRunTests(unittest.TestCase):
     )
     def test_example_project(self):
         root = self.home / "copy"
-        env = dict(os.environ, HOME=str(self.home))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("REX")}
+        env["HOME"] = str(self.home)
 
         def run(*args, cwd=here, ok=True):
             result = subprocess.run(
