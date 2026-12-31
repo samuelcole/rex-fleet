@@ -24,6 +24,20 @@ here = Path(__file__).resolve().parent
 quick = """import sys; sys.path.insert(0, sys.argv.pop(1)); import keeper
 keeper.tick, keeper.pause, keeper.settle = 0.2, 0.5, 5
 keeper.main(sys.argv[1], "keep")"""
+# Like ssh, drops the files it inherits. Its child does too, and ignores SIGTERM.
+closed = """import os, signal, subprocess, sys, time
+os.closerange(3, 99)
+code = "import signal, time; signal.signal(15, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"
+child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+child.stdout.readline()
+with open(sys.argv[1], "a") as out:
+    print(os.getpid(), os.getenv("REX_FLEET_PI_SESSION"), child.pid, file=out)
+time.sleep(60)"""
+# Stands in for a full disk: once asked, this process can't write to files.
+full = """import resource, signal
+signal.signal(signal.SIGUSR1, lambda *_: resource.setrlimit(
+    resource.RLIMIT_FSIZE, (0, resource.RLIM_INFINITY)))
+"""
 note = 'echo "$$ $REX_FLEET_PI_SESSION$REX_FLEET_CLAUDE_SESSION" >> "$0"; '
 
 
@@ -60,10 +74,13 @@ class KeeperTests(unittest.TestCase):
         path.write_text(json.dumps(settings))
         path.chmod(0o600)
 
-    def spawn(self):
+    def spawn(self, extra=""):
         with (self.state / "keeper.log").open("a") as log:
             process = subprocess.Popen(
-                [sys.executable, "-c", quick, str(here), "t"], stdout=log, stderr=log
+                [sys.executable, "-c", extra + quick, str(here), "t"],
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
             )
         self.addCleanup(process.wait, 30)
         self.addCleanup(process.kill)
@@ -118,10 +135,113 @@ class KeeperTests(unittest.TestCase):
         process.wait()
         orphan = self.started()[0][0]
         self.assertTrue(self.alive(orphan))
-        self.assertFalse(keeper.free(keeper.lock_path("loop")))
         self.spawn()
         self.until(lambda: len(self.started()) == 2)
         self.until(lambda: not self.alive(orphan))
+
+    def test_a_watcher_that_drops_inherited_files(self):
+        self.write(watchers={"loop": [sys.executable, "-c", closed, str(self.runs)]})
+        process = self.spawn()
+        self.until(self.started)
+        self.run_main("watchers")
+        self.assertIn("Watcher loop: running", self.out.getvalue())
+        # Its child outlives it, and mustn't outlive the restart.
+        os.kill(int(self.started()[0][0]), signal.SIGKILL)
+        self.until(lambda: len(self.started()) == 2)
+        self.assertFalse(self.alive(self.started()[0][2]))
+        with self.db:
+            self.db.execute("UPDATE workers SET sid='pi_new' WHERE manager IS NULL")
+        self.until(lambda: len(self.started()) == 3)
+        self.assertEqual(self.started()[2][1], "pi_new")
+        time.sleep(0.5)  # the keeper notes its child
+        process.kill()
+        process.wait()
+        again = self.spawn()
+        self.until(lambda: len(self.started()) == 4)
+        self.stop()
+        self.assertEqual(again.wait(10), 0)
+        for leader, _, child in self.started():
+            self.assertFalse(self.alive(leader))
+            self.assertFalse(self.alive(child))
+
+    def test_an_orphan_no_longer_in_the_settings_is_stopped(self):
+        process = self.spawn()
+        self.until(self.started)
+        time.sleep(0.5)
+        process.kill()
+        process.wait()
+        self.write()
+        self.spawn()
+        self.until(lambda: not self.alive(self.started()[0][0]))
+
+    def test_a_full_disk_stops_nothing(self):
+        process = self.spawn(full)
+        self.until(self.started)
+        process.send_signal(signal.SIGUSR1)
+        odd = f"61.{os.getpid()}"
+        time.sleep(0.5)
+        self.write(watchers={"loop": self.loop(), "new": ["sleep", odd]})
+        find = ["pgrep", "-f", f"sleep {odd}"]
+        self.until(lambda: subprocess.run(find, check=False, capture_output=True).returncode == 0)
+        (self.state / "start.json").write_text("{half")
+        time.sleep(1)
+        self.assertIsNone(process.poll())
+        self.assertTrue(self.alive(self.started()[0][0]))
+        self.assertEqual(len(self.started()), 1)
+        # Started without a record, but the keeper still knows it.
+        self.stop()
+        self.assertEqual(process.wait(10), 0)
+        self.assertNotEqual(subprocess.run(find, check=False).returncode, 0)
+
+    def test_a_reused_number_is_left_alone(self):
+        other = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        began = keeper.group(other.pid)[0][other.pid]
+        for name in ("keeper", "watch-loop"):
+            text = json.dumps([other.pid, [[other.pid, began - 60]]])
+            keeper.record(name).write_text(text)
+        self.run_main("watchers")
+        self.assertIn("Watcher loop: NOT running", self.out.getvalue())
+        with (self.state / "keeper.lock").open("a") as lock:
+            keeper.fcntl.flock(lock, keeper.fcntl.LOCK_EX)
+            with patch.object(keeper, "wait_until", side_effect=lambda check, _: check()):
+                with self.assertRaisesRegex(SystemExit, "Can't tell which"):
+                    self.run_main("watchers-stop")
+        self.assertEqual(self.run_main("watchers-stop"), 0)
+        self.assertIsNone(other.poll())
+        # The same record with the right time is recognised.
+        keeper.record("watch-loop").write_text(
+            json.dumps([other.pid, [[other.pid, began]]])
+        )
+        self.assertEqual(self.run_main("watchers-stop"), 0)
+        self.assertEqual(other.wait(5), -signal.SIGTERM)
+
+    def test_only_a_missing_tab_counts_as_closed(self):
+        rex = self.home / "rex"
+        path = f"{self.home}:{os.environ['PATH']}"
+        for script, state in [
+            ("echo 'Error: block target \"a\" not found' >&2; exit 3", "offline"),
+            ("echo 'Error: no answer' >&2; exit 1", "unclear"),
+            ("echo nonsense", "unclear"),
+            ("""echo '{"child":null}'""", "offline"),
+            ("""echo '{"child":{"name":"zsh"}}'""", "offline"),
+            ("""echo '{"child":{"name":"node","argv0":"pi"}}'""", "unclear"),
+        ]:
+            rex.write_text(f"#!/bin/sh\n{script}\n")
+            rex.chmod(0o755)
+            with (
+                self.subTest(script),
+                patch.dict(os.environ, PATH=path),
+                patch.object(keeper.sweep, "mode", return_value="offline"),
+            ):
+                row = {"sid": "pi_main", "block": "a"}
+                self.assertEqual(keeper.presence(row).split()[0], state)
+
+    def test_checks_run_as_the_coordinator_in_the_private_folder(self):
+        self.write(checks={"where": ["sh", "-c", 'pwd; echo "$REX_FLEET_PI_SESSION"']})
+        self.assertEqual(self.run_main("start"), 0)
+        self.assertIn(f"where: {self.state}\npi_main", self.bodies()[0])
 
     def test_follows_a_shift_and_changed_settings(self):
         self.spawn()
@@ -218,7 +338,7 @@ class KeeperTests(unittest.TestCase):
         with (
             patch.object(keeper.doctor, "check_rex", return_value=True),
             patch.object(fleet, "pi_resume") as resume,
-            patch.object(fleet, "cmd", return_value={"child": {"name": "zsh"}}) as cmd,
+            patch.object(keeper, "tab", return_value={"name": "zsh"}) as tab,
         ):
             self.assertEqual(self.run_main("start", "offline"), 1)
             resume.assert_called_once_with(expected_sid="pi_main")
@@ -226,9 +346,12 @@ class KeeperTests(unittest.TestCase):
             self.assertEqual(
                 self.db.execute("SELECT count(*) FROM later").fetchone()[0], 1
             )
+            self.stop()  # so that the next start changes something
+            self.run_main("start", "offline")
+            self.assertEqual(len(self.bodies()), 1)  # one is waiting already
             resume.reset_mock()
             # Such as a trust prompt. A second tab would share its conversation.
-            cmd.return_value = {"child": {"name": "node", "argv0": "pi"}}
+            tab.return_value = {"name": "node", "argv0": "pi"}
             self.assertEqual(self.run_main("start", "offline"), 1)
             self.assertIn("open but not answering", self.out.getvalue())
             self.assertEqual(self.run_main("start"), 0)
@@ -241,7 +364,7 @@ class KeeperTests(unittest.TestCase):
             patch.object(keeper.doctor, "check_rex", return_value=True),
             patch.object(keeper.sweep, "mode", side_effect=["offline", "idle"] + ["idle"] * 9),
             patch.object(fleet, "native_status", return_value={"model": None}),
-            patch.object(fleet, "cmd", side_effect=OSError),
+            patch.object(keeper, "tab", return_value={}),
             patch.object(fleet, "claude_resume") as resume,
             patch("claude_bridge.wake") as wake,
         ):

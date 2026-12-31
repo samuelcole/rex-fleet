@@ -40,7 +40,8 @@ Every part is optional. `{}` only reopens the coordinator.
 - **`watchers`**: commands that should always be running. One that finishes is started
   again, so write a loop, or a script that runs for a long time.
 - **`checks`**: commands to run once at each start. Their output goes in the checkup, up
-  to 500 characters each. One that fails or takes over 20 seconds shows as `FAILED`.
+  to 500 characters each. **That goes to the coordinator's model provider**, so print
+  nothing private. One that fails or takes over 20 seconds shows as `FAILED`.
 
 Commands are lists of arguments. No shell reads them, so `~`, `$HOME` and pipes don't
 work: use full paths, or put those in a script. They run in the fleet's private folder,
@@ -58,7 +59,8 @@ what runs.
    open but not answering, it says so and doesn't open a second one: look for a prompt.
 3. Prints a checkup: the coordinator and its model, each watcher, watched tickets that
    are offline, unread mail and your checks. It mails this to the coordinator only if it
-   started something, because mail costs a model turn. It exits 1 if anything is wrong.
+   started something, because mail costs a model turn. If the coordinator can't open, one
+   checkup waits for it, however often you run `start`. It exits 1 if anything is wrong.
 
 It doesn't reopen workers. That's the coordinator's choice.
 
@@ -71,9 +73,11 @@ Every 15 seconds, the keeper:
 - reads the settings again, and restarts a watcher whose command changed. If the file is
   broken, it leaves everything running, and `watchers` shows the error.
 
-Each watcher holds a lock for as long as it runs, so there's never a second copy, even if
-the keeper was killed. The next keeper stops the old copy first. Don't start the same
-scripts by hand as well: Fleet can't see those.
+Fleet records each watcher's processes and when they started. If the keeper was killed,
+the next one stops the old copy, and its children, before it starts another. Stopping
+means `SIGTERM`, then `SIGKILL` after five seconds. If a number now belongs to a different
+process, Fleet leaves it alone. Don't start the same scripts by hand as well: Fleet can't
+see those.
 
 Logs are next to the settings: `keeper.log`, and `watch-NAME.log` for each watcher. After
 updating Fleet, run `watchers-stop` and `start` to use the new version.
@@ -86,6 +90,11 @@ updating Fleet, run `watchers-stop` and `start` to use the new version.
   `watchers` shows this only when someone runs it.
 - It doesn't reopen a coordinator that closes later. Run `start` again.
 - Nothing runs while the computer sleeps.
+- It can't follow a process that leaves its watcher's process group, as a daemon does.
+  Use commands that stay in the foreground.
+- It notes a watcher's children every 15 seconds. If the keeper and the watcher are both
+  killed, the next keeper can miss a child started since then. The same goes for a watcher
+  started while the disk is full.
 - It knows whether a watcher is running, not whether it's doing its job. A watcher that
   hangs counts as running.
 - The busy reminder can't tell a hung command from a long one. It needs an hour of

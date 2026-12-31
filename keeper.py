@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Start a fleet after a restart, and keep its watchers running."""
 
+import calendar
 import fcntl
 import json
 import os
@@ -23,6 +24,7 @@ patience = 60  # seconds to wait for the coordinator to answer
 settle = 300  # a watcher that ends sooner than this has failed
 pause = 60  # seconds from one start of a watcher to the next
 grace = 3  # seconds for a broken watcher to fail before start looks
+title = "Startup checkup (not approval)."
 example = '{"watchlist": "/full/path/to/active-tickets.txt"}'
 
 
@@ -86,24 +88,104 @@ def config():
     return data
 
 
-# Locks. A watcher inherits its lock and holds it for life, so it can't be started
-# twice, even if the keeper that started it was killed.
+# Records. Each watcher leads a process group of its own, which its children join. Fleet
+# saves the group's number, and the ID and start time of each process in it. A number
+# alone could belong to something unrelated by now.
+
+known = {}  # name: (group, {pid: start time}), for groups this process looks after
 
 
-def lock_path(name):
-    return fleet.state / f"watch-{name}.lock"
+def record(name):
+    return fleet.state / f"{name}.pid"
 
 
-def free(path):
-    if not path.exists():
-        return True
-    with path.open("a") as lock:
+def group(number):
+    """The start time of each process in a group, and which have ended."""
+    try:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,pgid=,stat=,lstart="],
+            env={**os.environ, "TZ": "UTC", "LC_ALL": "C"},
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        ).stdout
+    except subprocess.SubprocessError as exc:
+        raise OSError(f"Can't list processes: {type(exc).__name__}") from exc
+    found, ended = {}, set()
+    for line in out.splitlines():
+        pid, pgid, stat, began = line.split(None, 3)
+        if int(pgid) == number:
+            when = time.strptime(began.strip(), "%a %b %d %H:%M:%S %Y")
+            found[int(pid)] = calendar.timegm(when)
+            if stat.startswith("Z"):
+                ended.add(int(pid))
+    return found, ended
+
+
+def running(name):
+    """The live processes of a watcher. Raises if that can't be told."""
+    if name in known:
+        number, saved = known[name]
+    else:
         try:
-            # Shared, so that two of these checks never mistake each other for a holder.
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
+            number, pairs = json.loads(record(name).read_text())
+        except FileNotFoundError:
+            return set()
+        saved = dict(pairs)
+    found, ended = group(number)
+    # One process still there shows that the group is the same one. Linux can report
+    # a start time a second out. A child that ended isn't gone until the keeper waits
+    # for it, so meanwhile its number can't be used again.
+    if not any(abs(found.get(pid, 0) - began) <= 2 for pid, began in saved.items()):
+        return set()
+    if name in known:
+        known[name] = (number, found)
+    return set(found) - ended
+
+
+def remember(name, number):
+    """Note a new group, or what's in it now."""
+    try:
+        if name not in known:
+            known[name] = (number, group(number)[0])
+        running(name)
+    except OSError as exc:
+        say(name, "can't be checked:", exc)
+        return
+    text = json.dumps([number, sorted(known[name][1].items())])
+    path = record(name)
+    try:
+        if not path.exists() or path.read_text() != text:
+            draft = path.with_suffix(".new")
+            draft.write_text(text)
+            draft.replace(path)
+    except OSError as exc:  # such as a full disk; the next check tries again
+        say(name, "can't be recorded:", exc)
+
+
+def end(name):
+    """Stop a watcher and its children. False if some won't stop, or can't be checked."""
+    try:
+        if name not in known and record(name).exists():
+            number, pairs = json.loads(record(name).read_text())
+            known[name] = (number, dict(pairs))
+        for sign in (signal.SIGTERM, signal.SIGKILL):
+            if not running(name):
+                break
+            try:
+                os.killpg(known[name][0], sign)
+            except (ProcessLookupError, PermissionError):
+                pass  # It just ended.
+            wait_until(lambda: not running(name), 5)
+        if running(name):
             return False
-    return True
+        known.pop(name, None)
+        record(name).unlink(missing_ok=True)
+        return True
+    except (OSError, ValueError) as exc:
+        say(name, "can't be checked:", exc)
+        return False
 
 
 def wait_until(check, seconds):
@@ -113,24 +195,25 @@ def wait_until(check, seconds):
     return found
 
 
-def end(path):
-    """Stop whatever holds this watcher's lock, and anything it started."""
-    for sign in (signal.SIGTERM, signal.SIGKILL):
-        if free(path):
-            return True
-        # Written under the lock, so the holder's own process group.
-        pid = path.read_text().strip()
-        if pid:
-            try:
-                os.killpg(int(pid), sign)
-            except (ProcessLookupError, PermissionError):
-                pass
-        wait_until(lambda: free(path), 5)
-    return free(path)
+def free(path):
+    """Whether no keeper is running."""
+    if not path.exists():
+        return True
+    with path.open("a") as lock:
+        try:
+            # Shared, so that two of these checks never mistake each other for a keeper.
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
 
 
 def say(*text):
-    print(time.strftime("%F %T"), *text, flush=True)
+    line = " ".join(map(str, (time.strftime("%F %T"), *text))) + "\n"
+    try:
+        os.write(1, line.encode())
+    except OSError:
+        pass  # A full disk mustn't stop the watcher that would report it.
 
 
 def environment(sid):
@@ -155,7 +238,7 @@ def owner():
 
 class Keeper:
     def __init__(self):
-        self.children = {}  # name: (process, command, coordinator, start time)
+        self.children = {}  # name: [process, command, coordinator, start time]
         self.failures = {}
         self.problem = None
         self.config = {"watchers": {}}
@@ -173,70 +256,89 @@ class Keeper:
             self.problem = problem
         if problem:
             return
-        wanted = self.config["watchers"]
+        wanted = {"watch-" + name: run for name, run in self.config["watchers"].items()}
         for name, (process, command, manager, _) in list(self.children.items()):
             if manager != sid or wanted.get(name) != command:
                 say(name, "stopping: new coordinator or settings")
-                if end(lock_path(name)):
-                    if process:
-                        process.wait()
+                if self.finish(name, process):
                     del self.children[name]
                     self.failures.pop(name, None)
         if sid and not pending:  # Watchers stop by themselves for a pending shift.
             for name, command in wanted.items():
-                self.watch(name, command, sid)
+                try:
+                    self.watch(name, command, sid)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    say(name, "can't be checked:", exc)
+
+    def finish(self, name, process):
+        """End what's left of a watcher, then collect it, which frees its number."""
+        if not end(name):
+            say(name, "won't stop, so not starting another")
+            return False
+        if process:
+            process.wait(5)
+        return True
 
     def watch(self, name, command, sid):
         now = time.monotonic()
         if name in self.children:
             process, _, _, started = self.children[name]
-            age = now - started
-            if process and process.poll() is None:
-                if age >= settle:
-                    self.failures.pop(name, None)
+            if process:
+                if process.pid in running(name):
+                    remember(name, process.pid)
+                    if now - started >= settle:
+                        self.failures.pop(name, None)
+                    return
+                if not self.finish(name, process):
+                    return
+                self.children[name][0] = None
+                say(name, "ended with", process.returncode)
+                self.failed(name, sid, now - started)
+            if now - started < pause:
                 return
-            if age < pause:
-                return
-            self.failures[name] = self.failures.get(name, 0) + 1 if age < settle else 0
-            say(name, "ended with", process.returncode if process else "no process")
-            if self.failures[name] == 3:
-                self.mail(name, sid)
-        path = lock_path(name)
-        if not end(path):
-            say(name, "an earlier copy won't stop, so not starting another")
+        if not end(name):  # left by a keeper that was killed
             return
-        log = path.with_suffix(".log")
-        if log.exists() and log.stat().st_size > 1_000_000:
-            log.replace(log.with_suffix(".log.1"))
-        with path.open("a") as lock, log.open("a") as out:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return  # Someone is running the watchers command. Try next time.
-            lock.truncate(0)
-            process = None
+        log = fleet.state / f"{name}.log"
+        try:
+            if log.exists() and log.stat().st_size > 1_000_000:
+                log.replace(log.with_suffix(".log.1"))
+            out = log.open("a")
+        except OSError as exc:
+            say(name, "has no log:", exc)
+            out = open(os.devnull, "a")
+        self.children[name] = [None, command, sid, now]
+        with out:
             try:
                 process = subprocess.Popen(
-                    command,
+                    ["sh", "-c", 'read -r _ && exec "$@" </dev/null', "sh", *command],
                     cwd=fleet.state,
                     env=environment(sid),
-                    stdin=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE,
                     stdout=out,
                     stderr=out,
-                    pass_fds=(lock.fileno(),),
                     start_new_session=True,
                 )
             except OSError as exc:
                 say(name, "can't start:", exc)
-            else:
-                lock.write(str(process.pid))
-                say(name, "started, pid", process.pid)
-        self.children[name] = (process, command, sid, now)
+                self.failed(name, sid, 0)
+                return
+        self.children[name][0] = process
+        # It waits to be recorded before it runs the command. If the keeper is killed
+        # first, it reads nothing and exits.
+        with process.stdin as gate:
+            remember(name, process.pid)
+            gate.write(b"\n")
+        say(name, "started, pid", process.pid)
+
+    def failed(self, name, sid, age):
+        self.failures[name] = self.failures.get(name, 0) + 1 if age < settle else 0
+        if self.failures[name] == 3:
+            self.mail(name, sid)
 
     def mail(self, name, sid):
         text = (
-            f"Watcher {name} keeps stopping (not approval). Fleet is still retrying it. "
-            f"Read {lock_path(name).with_suffix('.log')}, and {fleet.state / 'keeper.log'}."
+            f"Watcher {name.removeprefix('watch-')} keeps stopping (not approval). Fleet is "
+            f"still retrying it. Read {fleet.state / name}.log, and {fleet.state / 'keeper.log'}."
         )
         try:
             subprocess.run(
@@ -268,16 +370,18 @@ def keep():
         # Status holds the lock for an instant, so try for a moment.
         if not wait_until(held, 2):
             return
-        lock.truncate(0)
-        lock.write(str(os.getpid()))
-        lock.flush()
         say("keeper started, pid", os.getpid())
         keeper = Keeper()
         try:
+            remember("keeper", os.getpid())  # so that watchers-stop can find it
             stop_watchers()  # left by a keeper that was killed
             while not stopping:
                 keeper.check()
-                os.utime(path)
+                remember("keeper", os.getpid())
+                try:
+                    os.utime(path)
+                except OSError as exc:
+                    say("keeper can't show that it's running:", exc)
                 wait_until(lambda: stopping, tick)
         finally:
             stop_watchers()
@@ -285,11 +389,29 @@ def keep():
 
 
 def stop_watchers():
-    paths = sorted(fleet.state.glob("watch-*.lock"))
-    return [path.stem.removeprefix("watch-") for path in paths if not end(path)]
+    """Returns those that won't stop."""
+    names = {path.stem for path in fleet.state.glob("watch-*.pid")}
+    names |= {name for name in known if name.startswith("watch-")}
+    return [name.removeprefix("watch-") for name in sorted(names) if not end(name)]
 
 
 # Commands
+
+
+def tab(block):
+    """The process in a Rex tab, or {} if there's none, or no such tab."""
+    result = subprocess.run(
+        ["rex", "--autostart=false", "block", "call", "-b", block, "process"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    if result.returncode:
+        if f'"{block}" not found' in result.stderr:
+            return {}
+        raise OSError(f"Rex can't check tab {block}: {result.stderr.strip()[:200]}")
+    return json.loads(result.stdout).get("child") or {}
 
 
 def presence(row):
@@ -299,15 +421,11 @@ def presence(row):
             return "running"
         if not row["block"]:
             return "offline"
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        # A tab waiting at a trust or sign-in prompt isn't a session yet. Don't open a
+        # second one. A tab that Rex brought back with only a shell doesn't count.
+        child = tab(row["block"])
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as exc:
         return f"unclear ({exc or type(exc).__name__})"
-    # A tab waiting at a trust or sign-in prompt isn't a session yet. Don't open a
-    # second one. A tab that Rex brought back with only a shell doesn't count.
-    try:
-        reply = fleet.cmd("rex", "block", "call", "-b", row["block"], "process")
-        child = reply.get("child") or {}
-    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
-        return "offline"  # The tab is gone.
     names = {Path(str(child.get(key))).name for key in ("name", "argv0", "invoked_path")}
     if names & {"pi", "claude"}:
         return f"unclear (tab {row['block']} is open but not answering; look there)"
@@ -343,10 +461,10 @@ def inspect(settings):
     else:
         lines.append("Keeper: running")
     for name in sorted(settings["watchers"]):
-        up = not free(lock_path(name))
+        up = running("watch-" + name)
         if not up:
             missing.append(name)
-        log = lock_path(name).with_suffix(".log")
+        log = fleet.state / f"watch-{name}.log"
         lines.append(f"Watcher {name}: " + ("running" if up else f"NOT running; see {log}"))
     if owner()[1]:
         lines.append("A shift is pending. Watchers wait until it's accepted or cancelled")
@@ -389,10 +507,17 @@ def checkup(settings):
     lines.append(f"Unread coordinator mail before this: {unread}")
     for name, command in settings["checks"].items():
         try:
-            output = doctor.run(*command)
-        except ValueError:  # not text
-            output = None
-        if output is None:
+            output = subprocess.run(
+                command,
+                cwd=fleet.state,
+                env=environment(row["sid"]),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=True,
+            ).stdout.strip()
+        except (OSError, ValueError, subprocess.SubprocessError):
             missing.append(name)
             output = "FAILED"
         lines.append(f"{name}: {output[:500] or 'ok'}")
@@ -440,7 +565,7 @@ def start():
                 )
             names = settings["watchers"]
             wait_until(
-                lambda: not free(path) and not any(free(lock_path(n)) for n in names), 10
+                lambda: not free(path) and all(running("watch-" + n) for n in names), 10
             )
             time.sleep(grace)
         if presence(row) == "offline":
@@ -460,13 +585,24 @@ def mail(lines):
     fleet.me = row["sid"]
     text = "\n".join(
         [
-            "Startup checkup (not approval).",
+            title,
             *lines,
             "Read unread mail and your handoff. Reopen only the workers you need.",
         ]
     )
     # Pi collects held mail when it opens. It never hears about other missed mail.
-    later = fleet.is_pi(row["sid"]) and presence(row) != "running"
+    up = presence(row) == "running"
+    if (
+        not up
+        and fleet.db.execute(
+            """SELECT 1 FROM messages WHERE sender=? AND recipient=? AND opened IS NULL
+               AND substr(body,1,?)=?""",
+            (row["sid"], row["sid"], len(title), title),
+        ).fetchone()
+    ):
+        print("An earlier checkup is still waiting for it, so no mail sent.")
+        return
+    later = fleet.is_pi(row["sid"]) and not up
     try:
         fleet.send("coordinator", text[:8000], later=later)
     except (OSError, ValueError) as exc:
@@ -482,12 +618,15 @@ def watchers():
 def stop():
     path = fleet.state / "keeper.lock"
     if not free(path):
-        pid = wait_until(lambda: path.read_text().strip(), 2)
-        if pid:
-            os.kill(int(pid), signal.SIGTERM)
+        found = wait_until(lambda: running("keeper"), 5)
+        pid = json.loads(record("keeper").read_text())[0] if found else None
+        if pid not in found:
+            raise SystemExit("Can't tell which process is the keeper. Try again")
+        os.kill(pid, signal.SIGTERM)
         # It stops each watcher first, which can take ten seconds.
         if not wait_until(lambda: free(path), 60):
             raise SystemExit(f"The keeper won't stop; see {fleet.state / 'keeper.log'}")
+    record("keeper").unlink(missing_ok=True)
     left = stop_watchers()
     if left:
         raise SystemExit("Still running: " + ", ".join(left))
