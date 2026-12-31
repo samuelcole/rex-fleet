@@ -230,3 +230,89 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   await request("notice", { notice: held[0] });
   assert.equal(start().message.content, "Later 55");
 });
+
+test("Pi saves the model chosen in its tab", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-"));
+  const address = path.join(dir, "socket");
+  Object.assign(process.env, {
+    REX_FLEET: "trial", REX_FLEET_PI_SESSION: "pi_example", REX_FLEET_SOCKET: address,
+    REX_FLEET_ROLE: "coordinator",
+  });
+  const saves = [], warnings = [];
+  let sessionId = "example";
+  const ctx = {
+    ui: { setStatus() {}, notify: text => warnings.push(text) },
+    isIdle: () => true, hasPendingMessages: () => false,
+    sessionManager: { getSessionId: () => sessionId },
+    model: { provider: "p", id: "old" },
+    modelRegistry: { find: (provider, id) => ({ provider, id }) },
+  };
+  function open() {
+    const handlers = {};
+    // Pi waits for these handlers before setModel returns.
+    const select = async model => {
+      ctx.model = model;
+      await handlers.model_select?.({ model, source: "set" }, ctx);
+      return true;
+    };
+    fleet({
+      on: (event, fn) => { handlers[event] = fn; },
+      setModel: select,
+      exec: (_, args) => args.at(-1) === "held"
+        ? Promise.resolve({ code: 0, stdout: "[]" })
+        : new Promise(done => saves.push({ args: args.slice(1), done: code => done({ code, stdout: "" }) })),
+    });
+    return { handlers, select };
+  }
+  const request = (action, params = {}) => new Promise((resolve, reject) => {
+    const socket = net.connect(address);
+    let response = "";
+    socket.on("error", reject);
+    socket.on("data", data => { response += data; });
+    socket.on("end", () => resolve(JSON.parse(response)));
+    socket.write(JSON.stringify({ fleet: "trial", sid: "pi_example", action, ...params }) + "\n");
+  });
+  let handlers, select;
+  t.after(async () => {
+    saves.forEach(save => save.done(0));
+    await handlers.session_shutdown(); // An open server would keep node running.
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Starting may fall back to another model for now. Nobody chose that one.
+  ({ handlers, select } = open());
+  await handlers.session_start({ reason: "startup" }, ctx);
+  assert.equal(saves.length, 0);
+  // Saving needs Fleet's lock, which switch and close hold, so don't wait for it.
+  await select({ provider: "p", id: "new" });
+  assert.deepEqual(saves[0].args, ["--fleet", "trial", "save-model"]);
+  assert.equal((await request("status")).result.model, "p/new");
+  assert.match((await request("close")).error, /busy/);
+  // Closing the tab right after /model still saves it, while Pi can answer.
+  let closed = false;
+  const closing = handlers.session_shutdown().then(() => { closed = true; });
+  assert.equal((await request("status")).result.model, "p/new");
+  assert.equal(closed, false);
+  saves[0].done(0);
+  await closing;
+
+  // A tab opened before this existed catches up on /reload.
+  ({ handlers, select } = open());
+  await handlers.session_start({ reason: "reload" }, ctx);
+  assert.equal(saves.length, 2);
+  saves[1].done(1);
+  await new Promise(setImmediate);
+  assert.match(warnings.pop(), /model/);
+  // Fleet's own switch saves the model itself.
+  assert.equal((await request("switch", { model: "p/other" })).result, "p/other");
+  assert.equal(saves.length, 2);
+  await handlers.session_shutdown();
+
+  // Another session opened in this tab isn't Fleet's.
+  sessionId = "different";
+  ({ handlers, select } = open());
+  await handlers.session_start({ reason: "resume" }, ctx);
+  await select({ provider: "p", id: "new" });
+  assert.equal(saves.length, 2);
+  await handlers.session_shutdown();
+});

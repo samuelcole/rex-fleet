@@ -63,6 +63,40 @@ class ShiftTests(unittest.TestCase):
         for name in ("app-1", "app-2"):
             self.assertEqual(fleet.worker(name)["manager"], sid)
 
+    def saved(self):
+        return dict(self.db.execute("SELECT sid,model FROM pi_sessions"))
+
+    def test_resume_uses_the_model_chosen_in_the_tab(self):
+        self.db.execute("INSERT INTO pi_sessions VALUES('pi_worker','/w','p/worker')")
+        self.db.commit()
+        fleet.save_model()
+        self.assertEqual(self.saved(), {"pi_old": "p/live", "pi_worker": "p/worker"})
+        fleet.pi_resume()
+        self.assertEqual(self.launch.call_args.args[1]["model"], "p/live")
+
+    def test_save_model_keeps_the_old_one_when_unsure(self):
+        for reply in ({"idle": True}, {"model": "nonsense"}, {"model": "p/a#b"}):
+            self.call.return_value = reply
+            with self.assertRaises(SystemExit):
+                fleet.save_model()
+        self.call.side_effect = ConnectionRefusedError
+        with self.assertRaises(OSError):
+            fleet.save_model()
+        self.assertEqual(self.saved(), {"pi_old": "p/old"})
+        self.call.side_effect = None
+        self.call.return_value = {"model": "p/live"}
+        for sid in ("pi_elsewhere", "ses_opencode"):
+            with patch.object(fleet, "me", sid), self.assertRaises(SystemExit):
+                fleet.save_model()
+        self.assertEqual(self.saved(), {"pi_old": "p/old"})
+
+    def test_save_model_keeps_the_thinking_level_of_the_same_model(self):
+        for before, after in (("p/live:high", "p/live:high"), ("p/live:free", "p/live")):
+            self.db.execute("UPDATE pi_sessions SET model=?", (before,))
+            self.db.commit()
+            fleet.save_model()
+            self.assertEqual(self.saved(), {"pi_old": after})
+
     def test_inbox_and_jobs_follow_both_directions(self):
         fleet.send("coordinator", "history")
         fleet.read(1)

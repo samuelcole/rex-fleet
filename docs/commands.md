@@ -36,6 +36,7 @@ shows the ID.
 | `read 7` | Read incoming mail 7 again. |
 | `notify 7` | Send the notice for your unread outgoing mail 7 again. |
 | `held` | Print the notices for your held mail. Pi's extension runs this when it opens. |
+| `save-model` | Save the model this Pi session uses now. Pi's extension runs this after `/model`. |
 | `switch TICKET MODEL` | Change an idle Pi or OpenCode worker's model for its next turn. |
 | `pre-closed` | Worker: attest that project pre-close and handoff are complete. |
 | `close TICKET` | Close a pre-closed idle worker's tab and keep its history. |
