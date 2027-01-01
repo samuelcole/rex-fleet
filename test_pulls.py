@@ -135,6 +135,21 @@ class PullTests(unittest.TestCase):
         self.relay(second=5)
         self.assertEqual(self.owner_read()["merge_relay"]["sha"], self.sha)
 
+    def test_wait_leaves_another_pr_in_the_same_batch_alone(self):
+        self.prepare_merge()
+        pulls.own(fleet, "app-1", ["a/b#3"])
+        fleet.merge_withdraw("a/b#2")
+        self.gh.return_value = ["b" * 40]
+        fleet.merge_answer(
+            "app-1",
+            "a/b#3",
+            "b" * 40,
+            "2020-01-01T00:00:01Z",
+            "Merge a/b#2 at aaaaaaa and a/b#3 at bbbbbbb?",
+            "yes",
+        )
+        self.assertEqual(self.owner_read()["merge_relay"]["number"], 3)
+
     def test_wait_does_not_require_or_enable_tracking_or_relays(self):
         with patch.object(fleet, "me", "pi_one"), self.assertRaises(SystemExit):
             fleet.merge_withdraw("a/b#2")

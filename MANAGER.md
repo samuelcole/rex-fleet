@@ -101,7 +101,8 @@ PR into one commit or bypass a required merge gate.
   checks outside that window. Follow the project's landing lock if it has one.
 - Check every relay before landing the first PR. If landing one would require
   pushing a new head to another, use one combined PR instead. If the project
-  forbids that, land separately with fresh checks and approvals.
+  forbids that, land separately with fresh checks. Get fresh approval unless
+  the project's written rules carry it forward.
 - Before each merge the worker checks the remaining heads, approvals and base
   against the tested sequence. A changed head needs fresh approval unless the
   project's written rules carry it forward. Use that process, not an old Fleet
