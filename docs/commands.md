@@ -29,8 +29,8 @@ shows the ID.
 | `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. Not for merges. |
-| `merge-answer TICKET OWNER/REPO#NUMBER SHA 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
-| `merge-check MAIL_ID` | Owner: check and consume that relay just before merging. |
+| `pr-relays OWNER/REPO on` or `off` | Coordinator: opt a tracked repository into merge relays or turn them off (default). |
+| `merge-answer TICKET OWNER/REPO#NUMBER SHA ANSWERED_AT 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
 | `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: cancel a pending relay. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
@@ -126,41 +126,49 @@ relies on the coordinator's quote.
 
 ## One merge
 
-If project rules allow, show the person `OWNER/REPO#NUMBER` or the GitHub PR
-URL and a unique head prefix (at least seven hex digits). Only the current
-coordinator, after the person answers in that session, can relay the exact
-question and reply. Supply the full lowercase head separately:
+**Off by default.** Only enable this if the project's written rules explicitly
+allow merge relays. Use the project's durable approval record where it has one;
+a relay never replaces it. After `pr-track`, the coordinator can opt in for
+this fleet with `pr-relays example/app on`. Set `pr-own` to the author, its
+replacement if gone, or [the integrating worker for a batch](../MANAGER.md#compose-changes-before-expensive-checks).
+
+Ask with each PR reference or GitHub URL followed by `at` and a unique SHA
+prefix (at least seven hex digits). After the person answers in that session,
+only the current coordinator can relay the exact question and reply. Supply the
+full lowercase head and the original reply's UTC timestamp, not the relay time:
 
 ```sh
 fleet.py --fleet my-project merge-answer APP-12 example/app#17 \
-  0123456789abcdef0123456789abcdef01234567 '2. Merge example/app#17 at 0123456?' '1 yes 2: yes'
+  0123456789abcdef0123456789abcdef01234567 2026-01-04T18:20:30Z \
+  '2. Merge example/app#17 at 0123456 and example/app#18 at abcdef0?' '1 yes 2: yes'
 ```
 
-Set `pr-own` first: the author, its replacement if gone, or [the integrating
-worker for a batch](../MANAGER.md#compose-changes-before-expensive-checks).
-Relay each PR's question separately, even for a shared reply. Never rewrite
-an answer. Leave out private material. Fleet checks the PR reference, SHA
-prefixes, owner and open, non-draft head. It stores the quote locally, not
-on GitHub. **It doesn't interpret the reply.** Both sessions must stop and
-ask unless the person's words clearly approve this exact merge.
+Repeat for #18 with its full head and the same quotes and time. Never cut a
+condition. If the exchange can't be shared intact, ask again. Don't guess a
+missing time. Fleet checks the adjacent PR and SHA, owner and open, non-draft
+GitHub head at send time. **It doesn't interpret the reply.** Both sessions
+must stop and ask unless the person clearly approved this merge.
 
-Approval is not a start signal. Wait for the coordinator to schedule this
-landing separately. That instruction alone approves nothing. The owner checks
-`merge_relay`, target branch, tested base and heads, CI and project gates,
-then runs `merge-check MAIL_ID` immediately before each merge. It rechecks
-coordinator, owner and GitHub head and consumes the relay. A failed lookup
-blocks landing but lets you retry the check. A changed head cancels the relay.
-Only on success, use the project's merge method with `gh pr merge 17 --repo
-example/app --match-head-commit FULL_SHA`. Fleet never merges. Stop and ask
-on any mismatch or intervening push.
+Wait for a separate landing turn from the coordinator. That instruction alone
+approves nothing. Before the first merge check **every** relay; immediately
+before each merge run `read MAIL_ID` again. Require `merge_relay` for the
+right PR and full SHA. This rechecks local ownership and cancellation, not
+GitHub. Verify target branch, current open non-draft head, tested base, CI and
+project gates. Use the project's merge method with `gh pr merge 17 --repo
+example/app --match-head-commit FULL_SHA`. Fleet never merges.
+
+On failure stop the batch and check what actually landed. Report to the
+coordinator. Retry only after reconciling state and repeating all checks in a
+new landing turn. A changed PR head needs fresh approval. Follow project rules
+when the base moves; never assume a new combination passed.
 
 On withdrawal, run `merge-withdraw example/app#17` and alert the owner at once.
-A new relay for the PR replaces the old one. `pr-own`, `pr-release` and a
-coordinator change cancel pending relays. Withdrawal can't stop a merge already
-checked. Fleet compares current heads, not push history or changes to the base.
+A newer relay replaces the old one. `pr-own`, `pr-release`, `pr-relays ... off`
+and a coordinator change cancel relays. A canceled quote requires a reply dated
+after cancellation. Withdrawal can't stop a merge already in flight.
 
 **Local sender labels aren't authentication.** The worker trusts the coordinator's
-quote; Fleet can't prove the person said it. Ordinary mail, `answer`, handoffs
+quote and timestamp; Fleet can't prove either. Ordinary mail, `answer`, handoffs
 and notices never authorize a merge. No relay approves a review, release,
 production change, payment or credential. Stricter project rules win.
 

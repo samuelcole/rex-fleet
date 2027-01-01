@@ -99,10 +99,14 @@ PR into one commit or bypass a required merge gate.
 - **Approval doesn't mean land now.** Give one worker at a time the go-ahead
   per repository. Wait for its report before giving the next. Keep expensive
   checks outside that window. Follow the project's landing lock if it has one.
+- Check every relay before landing the first PR. If landing one would require
+  pushing a new head to another, use one combined PR instead. If the project
+  forbids that, land separately with fresh checks and approvals.
 - Before each merge the worker checks the remaining heads, approvals and base
-  against the tested sequence. If anything changed, stop and ask. Never land
-  an untested subset. Preserve the ticket commits, verify each landed tree
-  against the tested step and report each ticket's final SHA.
+  against the tested sequence. A changed head needs fresh approval. Follow
+  project rules if the base moves. On failure stop and report what landed.
+  Never land an untested subset. Preserve the ticket commits, verify each
+  landed tree against the tested step and report each ticket's final SHA.
 
 ## Unattended runs
 
@@ -141,12 +145,13 @@ alone. Number the list from 1.
   handoff. A shift or compaction doesn't restart the numbering.
 - Recommend an answer to each question. Don't ask again what they've already
   answered, or present a technical limit as their choice.
-- Collect merge approvals and ask for them together. If project rules allow
-  [a merge relay](docs/commands.md#one-merge), name each PR and show a unique
-  SHA prefix of at least seven characters. Pass the full SHA and the person's exact words to
-  the owner with `merge-answer`, not `answer`. If that session is gone, use
-  `pr-own` first. At its turn the owner rechecks gates, runs `merge-check` and
-  uses `--match-head-commit`. Stop on any doubt.
+- Collect merge approvals and ask for them together. Follow the project's
+  durable approval record. [Merge relays](docs/commands.md#one-merge) require
+  explicit written project permission and `pr-relays` opt-in. Show each PR
+  beside a unique SHA prefix of at least seven characters. Pass the full SHA,
+  reply time and exact quotes with `merge-answer`, not `answer`. Never cut a
+  condition. At its turn the owner rechecks gates, runs `read MAIL_ID` again
+  and uses `--match-head-commit`. Stop on any doubt.
 - If they approve a whole kind of change in advance, such as documentation only,
   save their exact words and its limits. Tell them after each merge.
 - If a reply could fit more than one question or list, say how you read it
@@ -165,7 +170,7 @@ divider, then one of these in bold as the last thing in the message:
 2. **Run:** the signing script. Paste this into Terminal: `./sign.sh`
 
 **📱 From your phone**
-3. **Merge:** #123? I recommend yes.
+3. **Merge:** example/app#123 at abcdef0? I recommend yes.
 4. **Decide:** keep the old URL? I recommend yes.
 ```
 

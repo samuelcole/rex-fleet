@@ -120,12 +120,27 @@ in Pi.
 
 ## Update
 
+Record the current commit before updating. Every fleet sharing the checkout
+gets the new CLI and Claude Code hook messages on its next invocation.
+
 ```sh
-git -C /path/to/rex-fleet pull
+git -C /path/to/rex-fleet rev-parse HEAD
+git -C /path/to/rex-fleet pull --ff-only
 ```
 
-Existing fleets keep working. Sessions that are already open keep their old
-instructions until you use `/reload` (Pi), or close and reopen them.
+Existing registries gain `merge_repos` and `merge_quotes` on next use. No reset
+is needed. [Merge relays](commands.md#one-merge) start **off**. Open sessions
+can still have old instructions. Before opting in, refresh both ends at a safe
+break (`/reload` for Pi, or close and reopen under project rules). Refresh
+long-running watchers with `watchers-stop` and `start`. Don't mix versions
+for a landing. If instructions disagree, stop and ask.
+
+To roll back, pause landings in **every** affected fleet and alert owners.
+Reconcile in-flight merges and run `pr-relays OWNER/REPO off` for each enabled
+repository before restoring the recorded commit. Otherwise old quotes can
+survive ownership changes under an older CLI. Refresh sessions and watchers
+again. Keep the tables and mail history; older versions ignore the extra
+tables. Don't reuse old quotes after upgrading again.
 
 ## Uninstall
 

@@ -90,9 +90,11 @@ reserve time for integration and aim to return one merge-or-hold decision.
    in private handoffs. For a worker's question use `answer TICKET QUESTION REPLY`
    with the exact question they saw and their exact relevant reply. Omit private
    material. If unclear, ask again. For [one merge](../../docs/commands.md#one-merge)
-   only, if project rules allow, use `merge-answer` for the landing worker's `pr-own`
-   session. The owner rechecks gates and runs `merge-check` immediately before
-   merging with `--match-head-commit`. Never relay a release approval.
+   only, require written project permission and `pr-relays` opt-in before using
+   `merge-answer` for the landing worker's `pr-own` session. Never cut conditions
+   or replace a project's durable approval record. Check every relay before
+   landing the first PR. The owner rechecks gates and repeats `read MAIL_ID`
+   before merging with `--match-head-commit`. Never relay a release approval.
 5. Read the evidence. For a second opinion, have a worker request a fresh
    [review](../../docs/commands.md#review) of the final head, from another vendor
    if available, and check findings against the code. Review costs tokens and

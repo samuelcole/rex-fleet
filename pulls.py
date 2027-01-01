@@ -174,7 +174,9 @@ def own(f, name, refs):
         for repo, number in assignments:
             # A relay never follows a transfer, even if ownership moves back.
             f.db.execute(
-                "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
+                "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP "
+                "WHERE repo=? AND number=? AND canceled IS NULL",
+                (repo, number),
             )
             # Handover changes responsibility, not the worker's open-PR history.
             f.db.execute(
@@ -210,7 +212,9 @@ def release(f, ref):
             (repo, number),
         )
         f.db.execute(
-            "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
+            "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP "
+            "WHERE repo=? AND number=? AND canceled IS NULL",
+            (repo, number),
         )
         f.db.execute("DELETE FROM pr_owners WHERE repo=? AND number=?", (repo, number))
         f.db.execute("DELETE FROM pr_work WHERE repo=? AND number=?", (repo, number))

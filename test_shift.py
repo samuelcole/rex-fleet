@@ -307,6 +307,28 @@ class ShiftTests(unittest.TestCase):
         fleet.change_shift()
         self.assert_owner(new, "new")
 
+    def test_shift_cancels_merge_relay_before_undo(self):
+        with self.db:
+            self.db.execute("INSERT INTO pr_repos VALUES('a/b')")
+            self.db.execute("INSERT INTO pr_owners VALUES('a/b',2,'app-1','pi_worker')")
+        fleet.pr_relays("a/b", "on")
+        with patch("pulls.github", return_value=["a" * 40]):
+            fleet.merge_answer(
+                "app-1",
+                "a/b#2",
+                "a" * 40,
+                "2020-01-01T00:00:01Z",
+                "Merge a/b#2 at aaaaaaa?",
+                "yes",
+            )
+        with patch.object(fleet, "me", "pi_worker"):
+            fleet.read(1)
+        self.prepare()
+        fleet.change_shift()
+        self.assertIsNotNone(
+            self.db.execute("SELECT canceled FROM merge_quotes").fetchone()[0]
+        )
+
     def test_undo_does_not_revive_superseded_assignment(self):
         fleet.assign("app-1", "original")
         fleet.me = "pi_worker"

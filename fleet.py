@@ -62,9 +62,13 @@ CREATE TABLE IF NOT EXISTS pr_revision(id INTEGER PRIMARY KEY, revision INTEGER 
 CREATE TABLE IF NOT EXISTS pr_owners(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, sid TEXT,
   PRIMARY KEY(repo, number));
-CREATE TABLE IF NOT EXISTS merge_relays(
+CREATE TABLE IF NOT EXISTS merge_repos(repo TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS merge_quotes(
   mail INTEGER PRIMARY KEY REFERENCES answers(mail), repo TEXT NOT NULL,
-  number INTEGER NOT NULL, sha TEXT NOT NULL, UNIQUE(repo, number));
+  number INTEGER NOT NULL, sha TEXT NOT NULL, answered_at TEXT NOT NULL,
+  canceled TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS current_merge_quote ON merge_quotes(repo,number)
+  WHERE canceled IS NULL;
 CREATE TABLE IF NOT EXISTS later(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), due REAL NOT NULL);
 """
@@ -652,7 +656,9 @@ def change_shift(undo=False):
             "UPDATE workers SET sid=?,block=? WHERE name='coordinator'", (new, block)
         )
         db.execute("UPDATE workers SET manager=? WHERE manager=?", (new, old))
-        db.execute("DELETE FROM merge_relays")
+        db.execute(
+            "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP WHERE canceled IS NULL"
+        )
         unread = db.execute(
             "SELECT id,sender FROM messages WHERE recipient=? AND opened IS NULL",
             (old,),
@@ -705,7 +711,9 @@ def handover(successor):
             or session.get("time", {}).get("archived") is not None
         ):
             raise SystemExit("Choose an existing, unarchived top-level session")
-        db.execute("DELETE FROM merge_relays")
+        db.execute(
+            "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP WHERE canceled IS NULL"
+        )
         db.execute("UPDATE workers SET sid=? WHERE name='coordinator'", (successor,))
         changed = db.execute(
             "UPDATE workers SET manager=? WHERE manager=?", (successor, me)
@@ -985,7 +993,7 @@ def notice_for(number, sender):
     row = db.execute(
         f"""SELECT coalesce(workers.name,{peer.format('sender')}) AS name,recipient,
                   assignments.mail,answer,due,
-                  EXISTS(SELECT 1 FROM merge_relays WHERE mail=id) AS scoped
+                  EXISTS(SELECT 1 FROM merge_quotes WHERE mail=id) AS scoped
            FROM messages LEFT JOIN workers ON workers.sid=sender
            LEFT JOIN assignments ON assignments.mail=id
            LEFT JOIN answers ON answers.mail=id
@@ -1117,7 +1125,33 @@ def current_head(repo, number):
     return heads[0]
 
 
+def pr_relays(repo, mode):
+    repo = pulls.repository(repo)
+    with ownership_lock():
+        if myself() != "coordinator":
+            raise SystemExit("Only the current coordinator can configure relays")
+        if not db.execute("SELECT 1 FROM pr_repos WHERE repo=?", (repo,)).fetchone():
+            raise SystemExit(f"Run pr-track {repo} first")
+        if mode == "on":
+            db.execute("INSERT OR IGNORE INTO merge_repos VALUES(?)", (repo,))
+        elif mode == "off":
+            db.execute("DELETE FROM merge_repos WHERE repo=?", (repo,))
+            db.execute(
+                "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP WHERE repo=? AND canceled IS NULL",
+                (repo,),
+            )
+        else:
+            raise SystemExit("Use on or off")
+    print(
+        f"Merge relays {mode} for {repo}. Written project permission is also required."
+    )
+
+
 def require_owner(ticket, repo, number):
+    if not db.execute("SELECT 1 FROM merge_repos WHERE repo=?", (repo,)).fetchone():
+        raise SystemExit(
+            "Merge relays are off for this repository; follow project rules"
+        )
     if not db.execute(
         "SELECT 1 FROM pr_owners WHERE repo=? AND number=? AND name=? AND sid=?",
         (repo, number, ticket["name"], ticket["sid"]),
@@ -1125,7 +1159,7 @@ def require_owner(ticket, repo, number):
         raise SystemExit("Not the pr-own session for this PR; stop and ask")
 
 
-def merge_answer(name, reference, sha, question, reply):
+def merge_answer(name, reference, sha, answered_at, question, reply):
     if myself() != "coordinator":
         raise SystemExit("Only the current coordinator can relay a merge")
     repo, number = pulls.reference(reference)
@@ -1133,29 +1167,22 @@ def merge_answer(name, reference, sha, question, reply):
         raise SystemExit(
             "Supply a full lowercase head SHA and the person's exact reply"
         )
-    # One question per PR. Exclude the PR reference itself from SHA detection.
-    refs = []
-
-    def collect(match):
-        refs.append((match[1] or match[3], match[2] or match[4]))
-        return " "
-
-    text = re.sub(
-        r"(?<![\w./-])(?:([\w.-]+/[\w.-]+)#(\d+)|https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+))\b",
-        collect,
+    # Bind only this PR's adjacent head. Dates, CI IDs, other PRs and the
+    # base SHA elsewhere in a batch question aren't this PR's head.
+    ref = rf"(?:{re.escape(repo)}#{number}|https://github\.com/{re.escape(repo)}/pull/{number})"
+    prefixes = re.findall(
+        rf"(?<![\w./-]){ref}\b[)`*]*\s+(?:at\s+)?`?([0-9a-f]{{7,40}})\b",
         question.lower(),
     )
-    if set(refs) != {(repo, str(number))} or any(
-        n != str(number) for n in re.findall(r"#(\d+)", text)
-    ):
-        raise SystemExit(
-            "Quote the question naming just this OWNER/REPO#NUMBER or GitHub PR URL"
-        )
-    prefixes = re.findall(r"\b[0-9a-f]{7,}\b", text)
     if not prefixes or not all(sha.startswith(prefix) for prefix in prefixes):
         raise SystemExit(
-            "Quote the matching head in the question (at least 7 hex digits)"
+            "Quote this PR reference or URL beside its matching head (7+ hex digits)"
         )
+    # This time is reported by the coordinator, not authenticated by Fleet.
+    parsed = time.strptime(answered_at, "%Y-%m-%dT%H:%M:%SZ")
+    answered_at = time.strftime("%Y-%m-%d %H:%M:%S", parsed)
+    if answered_at > time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()):
+        raise SystemExit("The person's reply time cannot be in the future")
     ticket = worker(name)
     require_owner(ticket, repo, number)
     if current_head(repo, number) != sha:
@@ -1164,7 +1191,7 @@ def merge_answer(name, reference, sha, question, reply):
         name,
         f"Question: {question}\nAnswer: {reply}",
         answered=(question, reply),
-        merge=(repo, number, sha, ticket["sid"]),
+        merge=(repo, number, sha, ticket["sid"], answered_at),
     )
 
 
@@ -1177,41 +1204,11 @@ def merge_withdraw(ref):
         if myself() != "coordinator":
             raise SystemExit("Only the current coordinator can withdraw a relay")
         if not db.execute(
-            "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
+            "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP WHERE repo=? AND number=? AND canceled IS NULL",
+            (repo, number),
         ).rowcount:
             raise SystemExit("No pending relay; contact the owner immediately")
     print("Withdrawn", ref)
-
-
-def merge_check(mail):
-    # Never hold the Fleet write lock across a network request. Recheck local
-    # ownership and consume once. A failed lookup leaves the relay pending.
-    row = db.execute(
-        """SELECT repo,number,sha,sender FROM merge_relays JOIN messages ON id=mail
-           WHERE mail=? AND recipient=? AND opened IS NOT NULL""",
-        (mail, me),
-    ).fetchone()
-    if not row:
-        raise SystemExit("No pending, read merge relay for this session")
-    repo, number, sha, sender = row
-    head = current_head(repo, number)
-    with ownership_lock():
-        ticket = worker(myself())
-        if (
-            not ticket["block"]
-            or ticket["manager"] != sender
-            or worker("coordinator")["sid"] != sender
-        ):
-            raise SystemExit("Coordinator or session changed; stop and ask")
-        require_owner(ticket, repo, number)
-        if not db.execute("DELETE FROM merge_relays WHERE mail=?", (mail,)).rowcount:
-            raise SystemExit("Relay no longer current; stop and ask")
-    if head != sha:
-        raise SystemExit("PR head or state changed; relay canceled. Stop and ask")
-    print(
-        f"Metadata only: {repo}#{number} --match-head-commit {sha}. "
-        "Only at the coordinator's scheduled turn, with a clear quote and all project gates met."
-    )
 
 
 def later_seconds():
@@ -1278,12 +1275,25 @@ def send(name, text, *, assignment=False, answered=None, later=False, merge=None
         if answered:
             db.execute("INSERT INTO answers VALUES(?,?,?)", (number, *answered))
         if merge:
-            repo, pr, sha, sid = merge
+            repo, pr, sha, sid, answered_at = merge
             if not answered or target != sid:
                 raise SystemExit("Session changed; stop and ask")
             require_owner(ticket, repo, pr)
-            db.execute("INSERT OR REPLACE INTO merge_relays VALUES(?,?,?,?)",
-                       (number, repo, pr, sha))
+            if db.execute(
+                "SELECT 1 FROM merge_quotes WHERE repo=? AND number=? AND (canceled>=? OR answered_at>=?)",
+                (repo, pr, answered_at, answered_at),
+            ).fetchone():
+                raise SystemExit(
+                    "Need a newer answer after the previous relay or withdrawal"
+                )
+            db.execute(
+                "UPDATE merge_quotes SET canceled=? WHERE repo=? AND number=? AND canceled IS NULL",
+                (answered_at, repo, pr),
+            )
+            db.execute(
+                "INSERT INTO merge_quotes VALUES(?,?,?,?,?,NULL)",
+                (number, repo, pr, sha, answered_at),
+            )
         if later and (is_pi(target) or is_claude(target)):
             db.execute(
                 "INSERT INTO later VALUES(?,?)", (number, time.time() + later_seconds())
@@ -1370,18 +1380,25 @@ def read(number=None):
                 "release, production change, payment or credential. If the reply doesn't clearly answer the "
                 "question, ask the coordinator."
             )
-            relay = db.execute("SELECT repo,number,sha FROM merge_relays WHERE mail=?",
-                               (number,)).fetchone()
-            if relay:
+            relay = db.execute(
+                "SELECT repo,number,sha,answered_at,canceled FROM merge_quotes WHERE mail=?",
+                (number,),
+            ).fetchone()
+            if relay and relay["canceled"]:
+                envelope["answer_scope"] = (
+                    "Withdrawn or no longer current. This quote approves nothing."
+                )
+            elif relay:
                 require_owner(ticket, relay["repo"], relay["number"])
                 envelope["merge_relay"] = dict(relay)
                 envelope["answer_scope"] = (
-                    "Only this PR and head. Fleet checks metadata, not consent. Read the exact "
+                    "This is not approval. Fleet checks metadata, not consent. Only if written "
+                    "project rules allow relays, read the exact "
                     "reply; stop and ask unless it clearly approves this merge. Local labels "
                     "do not authenticate the quote. "
                     "Wait for the coordinator's separate go-ahead. If clear and allowed, "
                     "verify the tested base, heads, checks and project gates, then run "
-                    f"`{command()} merge-check {number}` immediately before merging with "
+                    f"`{command()} read {number}` again and require merge_relay before merging with "
                     "--match-head-commit. On any doubt or failure stop and ask. "
                     "No release, production change, payment or credential."
                 )
@@ -1628,8 +1645,8 @@ for action, fields, fn, about in [
     ("spawn", "name model directory harness", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
-    ("merge-answer", "name reference sha question reply", merge_answer, "relay one exact merge to its PR owner"),
-    ("merge-check", "id", merge_check, "check and consume one merge relay"),
+    ("pr-relays", "repo mode", pr_relays, "set merge relays on or off for a tracked repository"),
+    ("merge-answer", "name reference sha answered_at question reply", merge_answer, "relay one exact merge to its PR owner"),
     ("merge-withdraw", "reference", merge_withdraw, "cancel a pending merge relay for OWNER/REPO#NUMBER"),
     (
         "send",
@@ -1655,7 +1672,11 @@ for action, fields, fn, about in [
     sub = commands.add_parser(action, help=about, description=about.capitalize() + ".")
     for field in fields.split():
         about = field_help.get(field, ticket_help)
-        if action == "pr-track":
+        if field == "answered_at":
+            about = "time of the person's reply in UTC: YYYY-MM-DDTHH:MM:SSZ"
+        elif action == "pr-relays":
+            about = "OWNER/REPO" if field == "repo" else "on or off (default)"
+        elif action == "pr-track":
             about = "OWNER/REPO"
         elif action == "merge-answer" and field in ("reference", "sha"):
             about = "OWNER/REPO#NUMBER" if field == "reference" else "full head SHA"
