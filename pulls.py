@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import time
+from datetime import datetime
 
 
 def repository(value):
@@ -199,6 +200,11 @@ def release(f, ref):
         raise SystemExit("Still open or unverified; transfer it with pr-own instead")
     with f.ownership_lock():
         begin_change(f, expected)
+        f.db.execute(
+            "INSERT OR IGNORE INTO pr_released SELECT repo,number,name FROM pr_work"
+            " WHERE repo=? AND number=?",
+            (repo, number),
+        )
         f.db.execute("DELETE FROM pr_owners WHERE repo=? AND number=?", (repo, number))
         f.db.execute("DELETE FROM pr_work WHERE repo=? AND number=?", (repo, number))
 
@@ -216,6 +222,31 @@ def guard(f, name):
             "Open or unverified PRs; confirm closure with pr-release first: "
             + " ".join(refs)
         )
+
+
+def recorded(f, name):
+    """Every PR ever linked to this worker, including released ones."""
+    return f.db.execute(
+        """SELECT repo,number FROM pr_work WHERE name=?
+           UNION SELECT repo,number FROM pr_released WHERE name=? ORDER BY 1,2""",
+        (name, name),
+    ).fetchall()
+
+
+def merged(refs):
+    """When the last of these PRs merged. None if one is open or none merged."""
+    times = []
+    for repo, number in refs:
+        [line] = github(f"repos/{repo}/pulls/{number}", "[.state,.merged_at]|@json")
+        state, when = json.loads(line)
+        if state == "open":
+            return None
+        if state != "closed":
+            raise ValueError("Unexpected pull request state")
+        if when:
+            when = datetime.fromisoformat(when.replace("Z", "+00:00"))
+            times.append(when.timestamp())
+    return max(times, default=None)
 
 
 def inspect(f):

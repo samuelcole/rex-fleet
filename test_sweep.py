@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 import contextlib
 import io
+import json
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import fleet
+import pulls
 import sweep
 
 
@@ -77,6 +80,100 @@ class SweepTest(unittest.TestCase):
                 (self.base + tick, last),
             )
         return bodies
+
+    def finish(self, **states):
+        """Link job-1 to PRs 1, 2... and give each a (state, minutes since merge)."""
+        self.path.write_text("")
+        self.states = {}
+        for key, (state, minutes) in states.items():
+            number = int(key[1:])
+            when = minutes is not None and sweep.time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", sweep.time.gmtime(self.base - minutes * 60)
+            )
+            self.states[f"repos/a/b/pulls/{number}"] = [json.dumps([state, when or None])]
+            with self.db:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO pr_work VALUES('a/b',?,'job-1')", (number,)
+                )
+        return self.patch(
+            pulls, "github", side_effect=lambda endpoint, query: self.states[endpoint]
+        )
+
+    def test_session_open_after_its_prs_merged_reminds_once_per_merge(self):
+        self.finish(p1=("closed", 31), p2=("closed", None))
+        [body] = self.poll_at(0)
+        self.assertIn("job-1 (merged or closed a/b#1 a/b#2): still open", body)
+        self.assertNotIn("job-2", body)
+        self.previous = {}  # as after a restart
+        self.assertEqual(len(self.poll_at(3600)), 1)
+        # Releasing the PRs, which pre-closed needs, changes nothing.
+        with patch.object(pulls, "github", return_value=["closed"]):
+            pulls.release(fleet, "a/b#1")
+            pulls.release(fleet, "a/b#2")
+        self.assertEqual(len(self.poll_at(7200)), 1)
+        self.finish(p3=("closed", 40), p1=("closed", 99), p2=("closed", None))
+        self.assertIn("a/b#3", self.poll_at(10800)[1])
+
+    def test_released_pr_is_still_known(self):
+        self.finish(p1=("closed", 31))
+        with patch.object(pulls, "github", return_value=["closed"]):
+            pulls.release(fleet, "a/b#1")
+        self.assertIn("a/b#1", self.poll()[0])
+
+    def test_no_merge_reminder_while_work_is_open_recent_or_busy(self):
+        self.finish(p1=("closed", 31), p2=("open", None))
+        self.assertEqual(self.poll(), [])
+        self.finish(p2=("closed", None), p1=("closed", 29))
+        self.assertEqual(self.poll(), [])
+        self.finish(p2=("closed", None), p1=("closed", None))
+        self.assertEqual(self.poll(), [])
+        self.finish(p2=("closed", None), p1=("closed", 31))
+        self.call.return_value = {"idle": False}
+        self.assertEqual(self.poll(), [])
+        with self.db:
+            self.db.execute("UPDATE workers SET block=NULL WHERE name='job-1'")
+        self.call.return_value = {"idle": True}
+        self.assertEqual(self.poll(), [])
+
+    def test_merge_reminder_is_silent_when_github_or_owner_is_unknown(self):
+        github = self.finish(p1=("closed", 31), p2=("closed", 31))
+        good = github.side_effect
+        for error in (
+            subprocess.CalledProcessError(1, "gh"),
+            subprocess.TimeoutExpired("gh", 60),
+            FileNotFoundError("gh"),
+        ):
+            github.side_effect = error
+            self.assertEqual(self.poll(), [])
+        for answer in ([], ["null"], ['["odd",null]'], ["not json"]):
+            github.side_effect = lambda endpoint, query, answer=answer: (
+                answer if endpoint.endswith("/2") else good(endpoint, query)
+            )
+            self.assertEqual(self.poll(), [])
+        github.side_effect = good
+        with self.db:
+            self.db.execute("DELETE FROM pr_work")
+        github.reset_mock()
+        self.assertEqual(self.poll(), [])
+        github.assert_not_called()
+
+    def test_merge_reminder_drops_a_pr_list_that_changed_meanwhile(self):
+        github = self.finish(p1=("closed", 31))
+        good = github.side_effect
+
+        def another(endpoint, query):
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO pr_work VALUES('a/b',9,'job-1')")
+            return good(endpoint, query)
+
+        github.side_effect = another
+        self.assertEqual(self.poll(), [])
+
+    def test_a_database_from_before_the_update_still_sweeps(self):
+        self.finish(p1=("closed", 31))
+        self.db.execute("DROP TABLE pr_released")
+        self.path.write_text("job-1")
+        self.assertIn("job-1 #1", self.poll()[0])
 
     def test_busy_an_hour_off_the_watchlist_reminds_once_per_stretch(self):
         self.path.write_text("")

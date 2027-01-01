@@ -121,7 +121,7 @@ management. We wrote down what we learned:
 - **[How we manage agents](docs/managing-agents.md):** the practices, the reasons for
   them, and which ones Fleet enforces. Useful without Fleet too.
 - **[MANAGER.md](MANAGER.md):** the checklist a coordinator follows.
-- **[Optional reminders](docs/sweeps.md):** check for unanswered reports, idle tickets, offline tabs and hung commands.
+- **[Optional reminders](docs/sweeps.md):** check for unanswered reports, idle tickets, offline tabs, hung commands and sessions left open after a merge.
 - **[Starting again after a reboot](docs/start.md):** one command for the coordinator and its background watchers.
 
 ## Before you rely on it
