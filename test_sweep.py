@@ -102,7 +102,7 @@ class SweepTest(unittest.TestCase):
     def test_session_open_after_its_prs_merged_reminds_once_per_merge(self):
         self.finish(p1=("closed", 31), p2=("closed", None))
         [body] = self.poll_at(0)
-        self.assertIn("job-1 (merged or closed a/b#1 a/b#2): still open", body)
+        self.assertIn("job-1 (merged a/b#1): still open", body)
         self.assertNotIn("job-2", body)
         self.previous = {}  # as after a restart
         self.assertEqual(len(self.poll_at(3600)), 1)
@@ -113,6 +113,25 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(len(self.poll_at(7200)), 1)
         self.finish(p3=("closed", 40), p1=("closed", 99), p2=("closed", None))
         self.assertIn("a/b#3", self.poll_at(10800)[1])
+
+    def test_only_a_merge_earns_another_reminder(self):
+        self.finish(p1=("closed", 31))
+        self.assertEqual(len(self.poll_at(0)), 1)
+        self.finish(p1=("closed", 31), p2=("closed", None))
+        self.assertEqual(len(self.poll_at(3600)), 1)
+        # Reopened, then merged.
+        self.finish(p1=("closed", 31), p2=("closed", 0))
+        self.assertIn("(merged a/b#1 a/b#2)", self.poll_at(7200)[1])
+
+    def test_a_github_timeout_is_waited_for_once_a_pass(self):
+        github = self.finish(p1=("closed", 31))
+        with self.db:
+            self.db.execute("INSERT INTO pr_work VALUES('a/b',2,'job-2')")
+        self.path.write_text("job-1")
+        github.side_effect = subprocess.TimeoutExpired("gh", 60)
+        [body] = self.poll()
+        self.assertIn("job-1 #1: report", body)
+        self.assertEqual(github.call_count, 1)
 
     def test_released_pr_is_still_known(self):
         self.finish(p1=("closed", 31))

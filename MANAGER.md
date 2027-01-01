@@ -222,7 +222,8 @@ Transfer responsibility when needed, but don't assign work to the coordinator
 just to clear an alert. If the work is genuinely parked, close the PR with
 whatever approval the project requires. Keep the remote branch if the work
 may resume. Record the head and restart instructions. After a merge or close,
-run `pr-release`, then have the worker finish pre-close and close it in the same go.
+run `pr-release`. If a merge leaves the worker nothing else to do, have it finish
+pre-close and close the worker in the same go.
 Check coverage again when reopening a PR.
 
 ## Finish a ticket

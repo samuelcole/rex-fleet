@@ -58,7 +58,8 @@ can't infer a hold, a finished task or a background job from a tab's state.
   pull requests merged, if none is open and it isn't busy. Its pull requests are the ones
   recorded with [`pr-own`](commands.md#pull-request-ownership), even after `pr-release`.
   There's one reminder for each merge. With no record, or when GitHub can't be read, it
-  says nothing.
+  says nothing. Before the first `pr-track`, note that `close` then needs a live owner
+  for every open pull request in the tracked repositories.
 - The coordinator gets one bundle at most every fifteen minutes. A stored sweep
   mentioning that last message suppresses further reminders for it, even after a
   restart or status change. New direct mail makes the ticket eligible again.

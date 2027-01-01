@@ -234,8 +234,8 @@ def recorded(f, name):
 
 
 def merged(refs):
-    """When the last of these PRs merged. None if one is open or none merged."""
-    times = []
+    """Which of these PRs merged, and when the last did. None if any is open."""
+    found, times = [], []
     for repo, number in refs:
         [line] = github(f"repos/{repo}/pulls/{number}", "[.state,.merged_at]|@json")
         state, when = json.loads(line)
@@ -246,7 +246,8 @@ def merged(refs):
         if when:
             when = datetime.fromisoformat(when.replace("Z", "+00:00"))
             times.append(when.timestamp())
-    return max(times, default=None)
+            found.append((repo, number))
+    return (found, max(times)) if found else None
 
 
 def inspect(f):

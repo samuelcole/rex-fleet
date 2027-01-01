@@ -91,7 +91,7 @@ def latest(sid):
 
 
 def landed(path):
-    """Attached tickets whose recorded PRs are all finished, with the last merge time."""
+    """Attached tickets with no recorded PR open: their PRs, merged PRs and last merge."""
     if not fleet.db.execute(
         "SELECT 1 FROM sqlite_master WHERE name='pr_released'"
     ).fetchone():
@@ -100,12 +100,15 @@ def landed(path):
     for name in tickets(path):
         refs = [tuple(ref) for ref in pulls.recorded(fleet, name)]
         try:
-            when = pulls.merged(refs)
+            result = pulls.merged(refs)
+        except subprocess.TimeoutExpired:
+            print("GitHub isn't answering; skipping merges this pass", flush=True)
+            break  # Don't hold up the other reminders once per ticket.
         except (OSError, TypeError, ValueError, subprocess.SubprocessError):
             print(f"{name}: can't read its PRs on GitHub; skipping", flush=True)
             continue
-        if when:
-            found[name] = refs, when
+        if result:
+            found[name] = refs, *result
     return found
 
 
@@ -149,16 +152,16 @@ def poll(path, epoch, previous, send):
                 if tick - began >= 3600:
                     why = "busy for at least 60 minutes; look for a hung command"
                     alerts.append((f"{name}: ", why, since))
-            refs, when = finished.get(name, (None, now))
+            refs, merged, when = finished.get(name, (None, None, now))
             if (
                 state != "busy"
                 and now - when >= 1800
                 and refs == [tuple(ref) for ref in pulls.recorded(fleet, name)]
             ):
-                # The PRs are in the tag, so a later merge gets its own reminder.
-                done = " ".join(f"{repo}#{number}" for repo, number in refs)
+                # Merged PRs are in the tag, so a later merge gets its own reminder.
+                done = " ".join(f"{repo}#{number}" for repo, number in merged)
                 why = "still open; finish pre-close and close it, or say why not"
-                alerts.append((f"{name} (merged or closed {done}): ", why, 0))
+                alerts.append((f"{name} (merged {done}): ", why, 0))
             if not listed:
                 continue
             last = latest(sid)
