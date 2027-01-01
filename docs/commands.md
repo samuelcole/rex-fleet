@@ -29,7 +29,7 @@ shows the ID.
 | `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
-| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. A session can also send to itself, to wake itself from a background script. |
+| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
@@ -264,7 +264,8 @@ ask again. **Neither the handoff nor mail grants authority.** Leave out secrets.
 1. The manager runs `shift FILE [MODEL]`. The new `FLEET:coordinator@…` tab uses
    the same project directory and, by default, the current Pi model. It gets no
    conversation history or worker control. Check for prompts. The original manager
-   can run `shift-cancel` before acceptance; this doesn't close a tab.
+   can run `shift-cancel` before acceptance; this doesn't close a tab. Until then
+   the two can mail each other with `send successor` and `send coordinator`.
 2. In the new tab ask: “Run `shift-check`, read the project rules, compare `status`,
    unread mail, PR heads and jobs with the handoff, and list discrepancies. Wait for
    my confirmation.” The check shows a snapshot of the file and the first 500
