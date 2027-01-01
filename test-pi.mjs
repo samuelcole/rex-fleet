@@ -44,7 +44,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.match(systemPrompt, /all open questions together/);
   assert.match(systemPrompt, /partial answer.*restart at 1/);
   assert.match(systemPrompt, /\*\*✅ Nothing needed from you\*\*/);
-  assert.match(systemPrompt, /script that reports progress mails its own ticket/);
+  assert.match(systemPrompt, /A worker's script that reports progress mails its own ticket/);
   assert.match(systemPrompt, /At your computer.*From your phone/);
   function request(action, params = {}) {
     return new Promise((resolve, reject) => {

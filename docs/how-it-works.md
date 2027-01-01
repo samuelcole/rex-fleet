@@ -42,6 +42,8 @@ and tab, every ticket's owner (even closed tickets), and every unread coordinato
 message. Send and read use the same lock. Mail IDs, senders and held deadlines stay
 intact. Opened mail stays with its reader. Notices are best effort after commit; a
 stale notice may arrive, especially on older extensions. Check `status` and `read`.
+Unread mail between the two managers can come back to its sender this way, marked as
+its own mail.
 
 Former managers keep their history but can't manage or message workers. Scripts
 that inherited their session ID can still `send coordinator` (including `--later`)
