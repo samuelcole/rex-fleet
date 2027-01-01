@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS preclosed(sid TEXT PRIMARY KEY, block TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pr_work(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL,
   PRIMARY KEY(repo, number, name));
+-- Kept after pr-release, so a sweep can still find a session left open.
+CREATE TABLE IF NOT EXISTS pr_released(
+  repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL,
+  PRIMARY KEY(repo, number, name));
 CREATE TABLE IF NOT EXISTS pr_repos(repo TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS pr_revision(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pr_owners(

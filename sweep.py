@@ -5,11 +5,13 @@
 import argparse
 import os
 import sqlite3
+import subprocess
 import time
 from contextlib import closing, nullcontext
 from pathlib import Path
 
 import fleet
+import pulls
 
 PREFIX = "Automatic sweep (not approval or a restart request). Check mail, jobs and holds first.\n"
 
@@ -88,11 +90,34 @@ def latest(sid):
     ).fetchone()
 
 
+def landed(path):
+    """Attached tickets with no recorded PR open: their PRs, merged PRs and last merge."""
+    if not fleet.db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='pr_released'"
+    ).fetchone():
+        return {}  # No Fleet command has run since the update that added it.
+    found = {}
+    for name in tickets(path):
+        refs = [tuple(ref) for ref in pulls.recorded(fleet, name)]
+        try:
+            result = pulls.merged(refs)
+        except subprocess.TimeoutExpired:
+            print("GitHub isn't answering; skipping merges this pass", flush=True)
+            break  # Don't hold up the other reminders once per ticket.
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+            print(f"{name}: can't read its PRs on GitHub; skipping", flush=True)
+            continue
+        if result:
+            found[name] = refs, *result
+    return found
+
+
 def poll(path, epoch, previous, send):
     if ownership() != epoch:
         raise SystemExit(
             "Shift changed; restart the sweep from the current coordinator"
         )
+    finished = landed(path)  # Network calls, so before the status checks and lock.
     observed = {}
     current = {}
     for name, (sid, block, _) in tickets(path).items():
@@ -127,6 +152,16 @@ def poll(path, epoch, previous, send):
                 if tick - began >= 3600:
                     why = "busy for at least 60 minutes; look for a hung command"
                     alerts.append((f"{name}: ", why, since))
+            refs, merged, when = finished.get(name, (None, None, now))
+            if (
+                state != "busy"
+                and now - when >= 1800
+                and refs == [tuple(ref) for ref in pulls.recorded(fleet, name)]
+            ):
+                # Merged PRs are in the tag, so a later merge gets its own reminder.
+                done = " ".join(f"{repo}#{number}" for repo, number in merged)
+                why = "still open; finish pre-close and close it, or say why not"
+                alerts.append((f"{name} (merged {done}): ", why, 0))
             if not listed:
                 continue
             last = latest(sid)
