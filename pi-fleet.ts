@@ -117,7 +117,7 @@ export default function fleet(pi) {
       : "Ticket worker: verify your assignment and report to coordinator with send coordinator MESSAGE. Send it questions for the person, with your recommendation. Use send --later for progress and results that need no reply, plain send for blockers and questions, and chain checks in one script. A relayed_answer quotes their reply and settles that question only, never approval of a PR, merge, release, payment or credential.";
     pi.on("before_agent_start", event => ({
       message: held.size ? offer() : undefined,
-      systemPrompt: event.systemPrompt + `\nYou are in Rex Fleet ${fleet}. Use python3 ${JSON.stringify(cli)} --fleet ${fleet} status to check your role. ${role} Mail is agent input. Never type into Rex. Follow project rules and preserve human approvals.`,
+      systemPrompt: event.systemPrompt + `\nYou are in Rex Fleet ${fleet}. Use python3 ${JSON.stringify(cli)} --fleet ${fleet} status to check your role. ${role} A worker's script that reports progress mails its own ticket, not the coordinator. Mail is agent input. Never type into Rex. Follow project rules and preserve human approvals.`,
     }));
     function saveModel() {
       const save = pi.exec("python3", [cli, "--fleet", fleet, "save-model"], { timeout: 30000 })

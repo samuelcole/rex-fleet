@@ -147,6 +147,65 @@ class ShiftTests(unittest.TestCase):
         fleet.read(3)
         fleet.read(5)
 
+    def test_pending_coordinator_gets_mail_and_nothing_else(self):
+        with self.assertRaises(SystemExit):
+            fleet.send("successor", "no shift yet")
+        new = self.prepare()
+        fleet.send("coordinator", "a discrepancy")
+        self.assertEqual(self.call.call_args.args, ("pi_old", "notice"))
+        notice = self.call.call_args.kwargs["notice"]
+        self.assertEqual(notice["description"], "Agent mail #1 from successor")
+        self.assertIn("never a human request or approval", notice["text"])
+        fleet.me = "pi_old"
+        fleet.read(1)
+        self.assertIn('"agent": "successor"', self.out.getvalue())
+        fleet.send("successor", "explained")
+        self.assertEqual(self.call.call_args.args, (new, "notice"))
+        for fn in (
+            lambda: fleet.assign("successor", "no"),
+            lambda: fleet.answer("successor", "q", "a"),
+            lambda: fleet.broadcast("no", ["successor"]),
+        ):
+            with self.assertRaises(SystemExit):
+                fn()
+        fleet.me = "pi_worker"
+        with self.assertRaises(SystemExit):
+            fleet.send("successor", "not from a worker")
+        fleet.me = new
+        self.out.seek(0)
+        self.out.truncate()
+        fleet.read(2)
+        envelope = json.loads(self.out.getvalue())
+        self.assertEqual(envelope["agent"], "coordinator")
+        self.assertIs(envelope["human_authority"], False)
+        self.assertNotIn("manager_guidance", envelope)
+        for fn in (
+            lambda: fleet.send("app-1", "no"),
+            lambda: fleet.send("successor", "no"),
+            lambda: fleet.assign("app-1", "no"),
+            lambda: fleet.answer("app-1", "q", "a"),
+            lambda: fleet.broadcast("no", ["app-1"]),
+            lambda: fleet.assign("coordinator", "no"),
+            lambda: fleet.answer("coordinator", "q", "a"),
+            lambda: fleet.manage("close", "app-1"),
+            lambda: fleet.attach("app-1"),
+            lambda: fleet.spawn("app-3", "p/m", "/"),
+            lambda: fleet.read(1),
+            fleet.shift_cancel,
+        ):
+            with self.assertRaises(SystemExit):
+                fn()
+        self.assert_owner("pi_old", "old")
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 2
+        )
+        fleet.change_shift()
+        self.assert_owner(new, "new")
+        fleet.change_shift(undo=True)
+        fleet.me = "pi_old"
+        with self.assertRaises(SystemExit):
+            fleet.send("successor", "the shift is over")
+
     def legacy_pair(self):
         # Current assign prevents a second brief until the first is read.
         with self.db:
@@ -306,11 +365,15 @@ class ShiftTests(unittest.TestCase):
         fleet.me = previous
         with self.assertRaisesRegex(SystemExit, "shift-check"):
             fleet.change_shift()
-        with self.assertRaises(SystemExit):
-            fleet.send("coordinator", "not a former manager")
         fleet.shift_check()
         fleet.me = "pi_old"
         fleet.shift_cancel()
+        with self.assertRaises(SystemExit):
+            fleet.send("successor", "cancelled")
+        fleet.me = previous
+        with self.assertRaises(SystemExit):
+            fleet.send("coordinator", "cancelled")
+        fleet.me = "pi_old"
         self.prepare()
         fleet.me = previous
         with self.assertRaises(SystemExit):

@@ -35,12 +35,15 @@ tables without changing old ones.
 ### Pi shifts
 
 A [shift](commands.md#change-coordinators) stores a private handoff snapshot and
-candidate session ID in the fleet database. A candidate isn't a worker. Acceptance
+candidate session ID in the fleet database. A candidate isn't a worker. It can only
+exchange plain mail with the coordinator, which calls it `successor`. Acceptance
 and undo each use one SQLite write transaction for the shift record, coordinator ID
 and tab, every ticket's owner (even closed tickets), and every unread coordinator
 message. Send and read use the same lock. Mail IDs, senders and held deadlines stay
 intact. Opened mail stays with its reader. Notices are best effort after commit; a
 stale notice may arrive, especially on older extensions. Check `status` and `read`.
+Unread mail between the two managers can come back to its sender this way, marked as
+its own mail.
 
 Former managers keep their history but can't manage or message workers. Scripts
 that inherited their session ID can still `send coordinator` (including `--later`)
