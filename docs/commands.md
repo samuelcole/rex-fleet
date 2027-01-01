@@ -29,7 +29,7 @@ shows the ID.
 | `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. Not for merges. |
-| `merge-answer TICKET 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
+| `merge-answer TICKET OWNER/REPO#NUMBER SHA 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
 | `merge-check MAIL_ID` | Owner: check and consume that relay just before merging. |
 | `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: cancel a pending relay. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
@@ -126,27 +126,33 @@ relies on the coordinator's quote.
 
 ## One merge
 
-If project rules allow, ask exactly `Merge OWNER/REPO#NUMBER at FULL_SHA?`
-with the full 40-character lowercase head. Put the recommendation outside
-that question. Only the current coordinator, after the person answers in
-that session, can pass their exact words to the author worker:
+If project rules allow, show the person `OWNER/REPO#NUMBER` or the GitHub PR
+URL and a unique head prefix (at least seven hex digits). Only the current
+coordinator, after the person answers in that session, can relay the exact
+question and reply. Supply the full lowercase head separately:
 
 ```sh
-fleet.py --fleet my-project merge-answer APP-12 '2. Merge example/app#17 at 0123456789abcdef0123456789abcdef01234567?' '2 yes'
+fleet.py --fleet my-project merge-answer APP-12 example/app#17 \
+  0123456789abcdef0123456789abcdef01234567 '2. Merge example/app#17 at 0123456?' '1 yes 2: yes'
 ```
 
-Use the same number in both quotes, or omit both numbers for a single
-question and `yes`. Case of `yes` doesn't matter. Never paraphrase a reply
-into this form. If unclear, stop and ask. If the author session is gone,
-first assign its replacement with `pr-own`. Fleet checks ownership and the
-open, non-draft GitHub head. It keeps the quote in local mail, not on GitHub.
+Set `pr-own` first: the author, its replacement if gone, or [the integrating
+worker for a batch](../MANAGER.md#compose-changes-before-expensive-checks).
+Relay each PR's question separately, even for a shared reply. Never rewrite
+an answer. Leave out private material. Fleet checks the PR reference, SHA
+prefixes, owner and open, non-draft head. It stores the quote locally, not
+on GitHub. **It doesn't interpret the reply.** Both sessions must stop and
+ask unless the person's words clearly approve this exact merge.
 
-The owner reads `merge_relay`, checks the quote, target branch, current head,
-checks and project gates, then runs `merge-check MAIL_ID` immediately before
-merging. It rechecks coordinator, owner and GitHub head and consumes the relay.
+Approval is not a start signal. Wait for the coordinator to schedule this
+landing separately. That instruction alone approves nothing. The owner checks
+`merge_relay`, target branch, tested base and heads, CI and project gates,
+then runs `merge-check MAIL_ID` immediately before each merge. It rechecks
+coordinator, owner and GitHub head and consumes the relay. A failed lookup
+blocks landing but lets you retry the check. A changed head cancels the relay.
 Only on success, use the project's merge method with `gh pr merge 17 --repo
-example/app --match-head-commit FULL_SHA`. Fleet never merges. Stop on any
-mismatch, failure or intervening push; ask again rather than retry the quote.
+example/app --match-head-commit FULL_SHA`. Fleet never merges. Stop and ask
+on any mismatch or intervening push.
 
 On withdrawal, run `merge-withdraw example/app#17` and alert the owner at once.
 A new relay for the PR replaces the old one. `pr-own`, `pr-release` and a

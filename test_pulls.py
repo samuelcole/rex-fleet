@@ -53,7 +53,7 @@ class PullTests(unittest.TestCase):
 
     def test_merge_only_once_after_read_by_owner(self):
         self.prepare_merge()
-        fleet.merge_answer("app-1", self.question, "2 Yes")
+        fleet.merge_answer("app-1", "a/b#2", self.sha, self.question, "2 Yes")
         self.assertIn("Merge relay #1", str(self.pi.call_args))
         for fleet.me in ("pi_manager", "claude_two", "pi_one"):
             with self.assertRaises(SystemExit):
@@ -75,24 +75,61 @@ class PullTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fleet.merge_check(1)
 
+    def test_merge_replies_are_quotes_not_parsed_consent(self):
+        self.prepare_merge()
+        question = f"2. Merge [#2](https://github.com/a/b/pull/2) at `{self.sha[:7]}`?"
+        for i, reply in enumerate(
+            ("1 yes 2: yes", "merge", "2 a, this is how it already works"), 1
+        ):
+            fleet.merge_answer("app-1", "a/b#2", self.sha, question, reply)
+            with patch.object(fleet, "me", "pi_one"), patch("builtins.print") as output:
+                fleet.read(i)
+                mail = json.loads(output.call_args.args[0])
+                self.assertEqual(
+                    mail["relayed_answer"], {"question": question, "answer": reply}
+                )
+                self.assertIn("not consent", mail["answer_scope"])
+        with self.assertRaises(SystemExit):
+            fleet.merge_answer("app-1", "a/b#2", self.sha[:7], question, "merge")
+        self.gh.return_value = ["b" * 40]
+        with self.assertRaises(SystemExit):
+            fleet.merge_answer("app-1", "a/b#2", self.sha, question, "merge")
+
+    def test_withdrawal_during_lookup_wins(self):
+        self.prepare_merge()
+        fleet.merge_answer("app-1", "a/b#2", self.sha, self.question, "merge")
+        fleet.me = "pi_one"
+        fleet.read(1)
+
+        def withdraw(endpoint, query):
+            with patch.object(fleet, "me", "pi_manager"):
+                fleet.merge_withdraw("a/b#2")
+            return [self.sha]
+
+        self.gh.side_effect = withdraw
+        with self.assertRaisesRegex(SystemExit, "no longer current"):
+            fleet.merge_check(1)
+
     def test_invalid_merge_relays(self):
         self.prepare_merge()
         for ticket, question, reply in [
             ("app-2", self.question, "2 yes"),
             ("app-1", self.question.replace("#2", "#1"), "2 yes"),
-            ("app-1", self.question.replace(self.sha, "a" * 7), "2 yes"),
+            ("app-1", self.question.replace(self.sha, "a" * 6), "2 yes"),
             ("app-1", self.question.replace(self.sha, "b" * 40), "2 yes"),
-            ("app-1", self.question, "1 yes"),
-            ("app-1", self.question, "2 yes if ready"),
+            ("app-1", self.question + " or c/d#3?", "yes"),
+            ("app-1", self.question + " and #3?", "yes"),
+            ("app-1", self.question + " or bbbbbbb?", "yes"),
+            ("app-1", self.question, " "),
         ]:
             with (
                 self.subTest(ticket=ticket, question=question, reply=reply),
                 self.assertRaises(SystemExit),
             ):
-                fleet.merge_answer(ticket, question, reply)
+                fleet.merge_answer(ticket, "a/b#2", self.sha, question, reply)
         fleet.me = "claude_two"
         with self.assertRaises(SystemExit):
-            fleet.merge_answer("app-1", self.question, "2 yes")
+            fleet.merge_answer("app-1", "a/b#2", self.sha, self.question, "2 yes")
         self.assertFalse(fleet.db.execute("SELECT * FROM messages").fetchall())
 
     def test_plain_mail_and_ordinary_answers_never_grant_merge(self):
@@ -110,7 +147,7 @@ class PullTests(unittest.TestCase):
         for mail, change in enumerate(
             ("withdraw", "transfer", "head", "offline", "shift"), 1
         ):
-            fleet.merge_answer("app-1", self.question, "2 yes")
+            fleet.merge_answer("app-1", "a/b#2", self.sha, self.question, "2 yes")
             with patch.object(fleet, "me", "pi_one"):
                 fleet.read(mail)
             if change == "withdraw":
@@ -131,6 +168,8 @@ class PullTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     fleet.merge_check(mail)
                 self.gh.return_value = [self.sha]
+                if change == "offline":
+                    fleet.merge_check(mail)
                 with self.assertRaises(SystemExit):
                     fleet.merge_check(mail)
 

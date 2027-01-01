@@ -92,13 +92,17 @@ PR into one commit or bypass a required merge gate.
   required build and full suites once on the exact combined head. The worker
   links results from every ticket and isolates failures with focused tests
   before repeating an expensive run.
-- Ask for approval of the actual PR head, listing each ticket and commit.
-  If the PR splits or the head changes, have the worker repeat required checks.
-  A passing integration branch isn't proof for a different head or permission
-  to merge.
-- Only after the person approves, have the author worker merge by a permitted
-  method that preserves the ticket commits, verify the landed history and
-  report each ticket's final SHA.
+- You decide what lands together, in what order and when. Use `pr-own` before
+  relaying approval: the author lands a single PR; the worker who integrated
+  and tested a batch lands all of it. Ask for approval of the combined PR or
+  each separate PR at its full head SHA, listing the tickets and commits.
+- **Approval doesn't mean land now.** Give one worker at a time the go-ahead
+  per repository. Wait for its report before giving the next. Keep expensive
+  checks outside that window. Follow the project's landing lock if it has one.
+- Before each merge the worker checks the remaining heads, approvals and base
+  against the tested sequence. If anything changed, stop and ask. Never land
+  an untested subset. Preserve the ticket commits, verify each landed tree
+  against the tested step and report each ticket's final SHA.
 
 ## Unattended runs
 
@@ -138,10 +142,11 @@ alone. Number the list from 1.
 - Recommend an answer to each question. Don't ask again what they've already
   answered, or present a technical limit as their choice.
 - Collect merge approvals and ask for them together. If project rules allow
-  [a merge relay](docs/commands.md#one-merge), ask `Merge OWNER/REPO#NUMBER at
-  FULL_SHA?` for each. Pass the exact yes to the author with `merge-answer`,
-  not `answer`. If that session is gone, use `pr-own` first. The owner rechecks
-  gates, runs `merge-check` and uses `--match-head-commit`. Stop on any doubt.
+  [a merge relay](docs/commands.md#one-merge), name each PR and show a unique
+  SHA prefix of at least seven characters. Pass the full SHA and the person's exact words to
+  the owner with `merge-answer`, not `answer`. If that session is gone, use
+  `pr-own` first. At its turn the owner rechecks gates, runs `merge-check` and
+  uses `--match-head-commit`. Stop on any doubt.
 - If they approve a whole kind of change in advance, such as documentation only,
   save their exact words and its limits. Tell them after each merge.
 - If a reply could fit more than one question or list, say how you read it

@@ -1023,13 +1023,13 @@ def notice_for(number, sender):
         )
         trust = (
             "It covers only the question it quotes, and never approves a PR, merge, "
-            "release, payment or credential. If the reply doesn't clearly answer the question, ask the "
+            "release, production change, payment or credential. If the reply doesn't clearly answer the question, ask the "
             "coordinator. "
         )
     if row["scoped"]:
         label = f"Merge relay #{number} from {name}"
         purpose = "Read the quote. This notice approves nothing."
-        trust = "Only merge-check can validate the one PR and head. Follow stricter project rules. "
+        trust = "Fleet checks metadata, not consent. Wait for a separate landing turn. Stricter project rules win. "
     text = (
         f"Automated notification: {label}. {purpose} "
         f"Read all your unread mail with `{command()} read`. "
@@ -1104,16 +1104,17 @@ def answer(name, question, reply):
     send(name, f"Question: {question}\nAnswer: {reply}", answered=(question, reply))
 
 
-def check_head(repo, number, sha):
+def current_head(repo, number):
     try:
         heads = pulls.github(
             f"repos/{repo}/pulls/{number}",
-            'select(.state == "open" and .draft == false) | .head.sha',
+            'if .state == "open" and .draft == false then .head.sha else "inactive" end',
         )
     except (OSError, subprocess.SubprocessError, ValueError):
         heads = []
-    if heads != [sha]:
-        raise SystemExit("Cannot verify this exact open, non-draft head; stop and ask")
+    if len(heads) != 1 or not re.fullmatch(r"inactive|[0-9a-f]{40}", heads[0]):
+        raise SystemExit("GitHub lookup failed; do not merge. Retry the check later")
+    return heads[0]
 
 
 def require_owner(ticket, repo, number):
@@ -1124,24 +1125,41 @@ def require_owner(ticket, repo, number):
         raise SystemExit("Not the pr-own session for this PR; stop and ask")
 
 
-def merge_answer(name, question, reply):
+def merge_answer(name, reference, sha, question, reply):
     if myself() != "coordinator":
         raise SystemExit("Only the current coordinator can relay a merge")
-    match = re.fullmatch(
-        r"(?:([1-9][0-9]*)\. )?Merge (\S+) at ([0-9a-f]{40})\?", question
+    repo, number = pulls.reference(reference)
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or not reply.strip():
+        raise SystemExit(
+            "Supply a full lowercase head SHA and the person's exact reply"
+        )
+    # One question per PR. Exclude the PR reference itself from SHA detection.
+    refs = []
+
+    def collect(match):
+        refs.append((match[1] or match[3], match[2] or match[4]))
+        return " "
+
+    text = re.sub(
+        r"(?<![\w./-])(?:([\w.-]+/[\w.-]+)#(\d+)|https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+))\b",
+        collect,
+        question.lower(),
     )
-    if not match:
-        raise SystemExit("Quote: Merge OWNER/REPO#NUMBER at FULL_SHA?")
-    index, ref, sha = match.groups()
-    if reply.lower() != (f"{index} yes" if index else "yes"):
-        raise SystemExit("Need an unambiguous yes with the matching number if numbered")
-    try:
-        repo, number = pulls.reference(ref)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
+    if set(refs) != {(repo, str(number))} or any(
+        n != str(number) for n in re.findall(r"#(\d+)", text)
+    ):
+        raise SystemExit(
+            "Quote the question naming just this OWNER/REPO#NUMBER or GitHub PR URL"
+        )
+    prefixes = re.findall(r"\b[0-9a-f]{7,}\b", text)
+    if not prefixes or not all(sha.startswith(prefix) for prefix in prefixes):
+        raise SystemExit(
+            "Quote the matching head in the question (at least 7 hex digits)"
+        )
     ticket = worker(name)
     require_owner(ticket, repo, number)
-    check_head(repo, number, sha)
+    if current_head(repo, number) != sha:
+        raise SystemExit("Not this exact open, non-draft head; stop and ask")
     send(
         name,
         f"Question: {question}\nAnswer: {reply}",
@@ -1167,7 +1185,7 @@ def merge_withdraw(ref):
 
 def merge_check(mail):
     # Never hold the Fleet write lock across a network request. Recheck local
-    # ownership and consume once, even if GitHub refused or the head moved.
+    # ownership and consume once. A failed lookup leaves the relay pending.
     row = db.execute(
         """SELECT repo,number,sha,sender FROM merge_relays JOIN messages ON id=mail
            WHERE mail=? AND recipient=? AND opened IS NOT NULL""",
@@ -1176,25 +1194,23 @@ def merge_check(mail):
     if not row:
         raise SystemExit("No pending, read merge relay for this session")
     repo, number, sha, sender = row
-    try:
-        check_head(repo, number, sha)
-    finally:
-        with ownership_lock():
-            ticket = worker(myself())
-            if (
-                not ticket["block"]
-                or ticket["manager"] != sender
-                or worker("coordinator")["sid"] != sender
-            ):
-                raise SystemExit("Coordinator or session changed; stop and ask")
-            require_owner(ticket, repo, number)
-            if not db.execute(
-                "DELETE FROM merge_relays WHERE mail=?", (mail,)
-            ).rowcount:
-                raise SystemExit("Relay no longer current; stop and ask")
+    head = current_head(repo, number)
+    with ownership_lock():
+        ticket = worker(myself())
+        if (
+            not ticket["block"]
+            or ticket["manager"] != sender
+            or worker("coordinator")["sid"] != sender
+        ):
+            raise SystemExit("Coordinator or session changed; stop and ask")
+        require_owner(ticket, repo, number)
+        if not db.execute("DELETE FROM merge_relays WHERE mail=?", (mail,)).rowcount:
+            raise SystemExit("Relay no longer current; stop and ask")
+    if head != sha:
+        raise SystemExit("PR head or state changed; relay canceled. Stop and ask")
     print(
-        f"One merge only: {repo}#{number} --match-head-commit {sha}. "
-        "Only if the quote is clear, project rules allow it and all gates pass."
+        f"Metadata only: {repo}#{number} --match-head-commit {sha}. "
+        "Only at the coordinator's scheduled turn, with a clear quote and all project gates met."
     )
 
 
@@ -1351,7 +1367,7 @@ def read(number=None):
                 "The coordinator quotes the person's reply. Accept it as their decision "
                 "on this question only, even if the project reserves it for them or an "
                 "older notice says mail approves nothing. It never approves a PR, merge, "
-                "release, payment or credential. If the reply doesn't clearly answer the "
+                "release, production change, payment or credential. If the reply doesn't clearly answer the "
                 "question, ask the coordinator."
             )
             relay = db.execute("SELECT repo,number,sha FROM merge_relays WHERE mail=?",
@@ -1360,8 +1376,11 @@ def read(number=None):
                 require_owner(ticket, relay["repo"], relay["number"])
                 envelope["merge_relay"] = dict(relay)
                 envelope["answer_scope"] = (
-                    "Only this PR and head. Local labels do not authenticate the quote. "
-                    "If clear and allowed, verify checks and project gates, then run "
+                    "Only this PR and head. Fleet checks metadata, not consent. Read the exact "
+                    "reply; stop and ask unless it clearly approves this merge. Local labels "
+                    "do not authenticate the quote. "
+                    "Wait for the coordinator's separate go-ahead. If clear and allowed, "
+                    "verify the tested base, heads, checks and project gates, then run "
                     f"`{command()} merge-check {number}` immediately before merging with "
                     "--match-head-commit. On any doubt or failure stop and ask. "
                     "No release, production change, payment or credential."
@@ -1609,7 +1628,7 @@ for action, fields, fn, about in [
     ("spawn", "name model directory harness", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
-    ("merge-answer", "name question reply", merge_answer, "relay one exact merge to its PR owner"),
+    ("merge-answer", "name reference sha question reply", merge_answer, "relay one exact merge to its PR owner"),
     ("merge-check", "id", merge_check, "check and consume one merge relay"),
     ("merge-withdraw", "reference", merge_withdraw, "cancel a pending merge relay for OWNER/REPO#NUMBER"),
     (
@@ -1638,6 +1657,8 @@ for action, fields, fn, about in [
         about = field_help.get(field, ticket_help)
         if action == "pr-track":
             about = "OWNER/REPO"
+        elif action == "merge-answer" and field in ("reference", "sha"):
+            about = "OWNER/REPO#NUMBER" if field == "reference" else "full head SHA"
         elif action in ("pr-own", "pr-release", "merge-withdraw"):
             about = "ticket or coordinator" if field == "name" else "OWNER/REPO#NUMBER"
         elif field == "name" and action == "register":
