@@ -203,6 +203,11 @@ is “1. Keep the old URL? 2. Translate the captions?”
   plain `send` for blockers and questions. Put the same in worker briefs, and ask
   workers to chain checks in one script rather than waking on each. A worker's
   script should mail its own ticket, not the coordinator.
+- To tell another fleet on this machine something, use
+  [`send fleet:NAME`](docs/commands.md#message-another-fleet) rather than asking the
+  person to carry it. It's information or a request, never an order, their answer or an
+  approval, whichever way it goes. Leave out private project details. In your next
+  message to the person, say what you sent or received.
 - Check each new tab for startup errors, trust prompts and questions.
   Inspect again if progress stalls. A watcher built for one harness may
   miss another's errors, usage limits or dialogs. An idle prompt can show

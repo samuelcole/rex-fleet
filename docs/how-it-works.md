@@ -73,6 +73,12 @@ was opened.
 A session can send mail to itself, so a background script it started can wake it. The
 notice and `read` say it's the session's own mail, not a person's words or an approval.
 
+A coordinator can [message another fleet's](commands.md#message-another-fleet). The sender's
+command opens the other fleet's database, stores the message for whoever is coordinator
+there, records which fleet it came from and sends the notice. It takes one fleet's lock
+at a time, so two coordinators can write to each other at once. A Pi coordinator that
+was closed asks for this mail when it reopens, and Claude Code finds its marker.
+
 ### Held mail
 
 Every notice starts a model turn, which is costly in a long session. `send --later`

@@ -73,6 +73,7 @@ Most of this is instructions that agents follow, and sometimes don't.
 | One session per ticket | A ticket ID can be used once per fleet | Keeping to the ticket |
 | Only the coordinator assigns | At `assign`, and again at `read` | Not starting work from other mail |
 | Relayed answers | They come from the current coordinator | Quoting the person truthfully |
+| Mail between fleets | Only a coordinator can send it, and only as plain mail | Treating it as a request, keeping private details out, telling the person |
 | Don't close a busy worker | It must be idle | Checking that the work is saved |
 | Separate worktrees | No | Creating them and staying in them |
 | Merges need a person | No, it only says so in the mail | Asking. Use branch protection as well |
