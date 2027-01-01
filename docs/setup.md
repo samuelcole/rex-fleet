@@ -128,8 +128,8 @@ git -C /path/to/rex-fleet rev-parse HEAD
 git -C /path/to/rex-fleet pull --ff-only
 ```
 
-Existing registries gain `merge_repos` and `merge_quotes` on next use. No reset
-is needed. [Merge relays](commands.md#one-merge) start **off**. Open sessions
+Existing registries gain `merge_repos`, `merge_quotes` and `merge_withdrawals`
+on next use. No reset is needed. [Merge relays](commands.md#one-merge) start **off**. Open sessions
 can still have old instructions. Before opting in, refresh both ends at a safe
 break (`/reload` for Pi, or close and reopen under project rules). Refresh
 long-running watchers with `watchers-stop` and `start`. Don't mix versions
@@ -140,7 +140,8 @@ Reconcile in-flight merges and run `pr-relays OWNER/REPO off` for each enabled
 repository before restoring the recorded commit. Otherwise old quotes can
 survive ownership changes under an older CLI. Refresh sessions and watchers
 again. Keep the tables and mail history; older versions ignore the extra
-tables. Don't reuse old quotes after upgrading again.
+tables. Versions without `merge_withdrawals` cannot see a wait recorded before
+a relay. Keep relays off there. Don't reuse old quotes after upgrading again.
 
 ## Uninstall
 

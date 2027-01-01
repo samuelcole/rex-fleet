@@ -277,6 +277,7 @@ class FleetTests(unittest.TestCase):
         notice = self.api.call_args.args[1]
         self.assertIn("Relayed answer #1", notice["text"])
         self.assertIn("never approves a PR, merge", notice["text"])
+        self.assertNotIn("production change", notice["text"])
         self.assertNotIn("sure, go ahead", json.dumps(notice))
         fleet.me = "ses_one"
         fleet.read(1)
@@ -286,6 +287,7 @@ class FleetTests(unittest.TestCase):
             {"question": "Is the wording OK?", "answer": "sure, go ahead"},
         )
         self.assertIn("never approves a PR, merge", result["answer_scope"])
+        self.assertNotIn("production change", result["answer_scope"])
         self.assertFalse(result["human_authority"])
         self.assertNotIn("ticket", result)
 

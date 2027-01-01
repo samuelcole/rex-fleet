@@ -93,8 +93,11 @@ reserve time for integration and aim to return one merge-or-hold decision.
    only, require written project permission and `pr-relays` opt-in before using
    `merge-answer` for the landing worker's `pr-own` session. Never cut conditions
    or replace a project's durable approval record. Check every relay before
-   landing the first PR. The owner rechecks gates and repeats `read MAIL_ID`
-   before merging with `--match-head-commit`. Never relay a release approval.
+   landing the first PR. Record a wait with `merge-withdraw` even before sending.
+   The owner rechecks gates and base branch rules and repeats `read MAIL_ID`
+   before merging with `--match-head-commit`. Never use `--auto`. On a merge
+   queue, existing auto-merge or any doubt, stop and ask. Never relay a release
+   approval.
 5. Read the evidence. For a second opinion, have a worker request a fresh
    [review](../../docs/commands.md#review) of the final head, from another vendor
    if available, and check findings against the code. Review costs tokens and

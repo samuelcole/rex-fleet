@@ -55,6 +55,11 @@ class Mixed(unittest.TestCase):
         self.assertIn("REX_FLEET_PI_SESSION=", args)
         self.assertEqual(args[args.index("--model") + 1], "claude-opus-5-6")
         self.assertEqual(args[args.index("--session-id") + 1], sid[7:])
+        prompt = args[args.index("--append-system-prompt") + 1]
+        notice = claude_bridge.notice("mixed", [1])
+        self.assertRegex(prompt, "never --auto.*merge queue")
+        self.assertRegex(notice, "never --auto.*merge queue")
+        self.assertIn("A merge relay never covers a production change", notice)
         fleet.assign("app-1", "Run isolated checks")
         fleet.answer("app-1", "Question?", "Reply")
         with patch.object(fleet, "me", sid):
