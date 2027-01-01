@@ -80,6 +80,9 @@ class PullTests(unittest.TestCase):
         mail = self.owner_read()
         self.assertEqual(mail["merge_relay"]["answered_at"], "2020-01-01 00:00:01")
         self.assertEqual(mail["merge_relay"]["sha"], self.sha)
+        self.assertIn("production change", mail["answer_scope"])
+        self.assertIn("never --auto", mail["answer_scope"])
+        self.assertIn("merge queue", mail["answer_scope"])
         self.assertFalse(mail["human_authority"])
         fleet.pr_relays("a/b", "off")
         fleet.pr_relays("a/b", "on")
@@ -120,8 +123,47 @@ class PullTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.relay(question, second=4)
 
+    def test_wait_before_first_relay_requires_a_newer_answer(self):
+        self.prepare_merge()
+        fleet.db.create_function("current_timestamp", 0, lambda: "2020-01-01 00:00:02")
+        fleet.merge_withdraw("A/B#2")
+        fleet.db.create_function("current_timestamp", 0, lambda: "2020-01-01 00:00:04")
+        fleet.merge_withdraw("a/b#2")
+        for second in (1, 2, 3, 4):
+            with self.assertRaisesRegex(SystemExit, "newer answer"):
+                self.relay(second=second)
+        self.relay(second=5)
+        self.assertEqual(self.owner_read()["merge_relay"]["sha"], self.sha)
+
+    def test_wait_leaves_another_pr_in_the_same_batch_alone(self):
+        self.prepare_merge()
+        pulls.own(fleet, "app-1", ["a/b#3"])
+        fleet.merge_withdraw("a/b#2")
+        self.gh.return_value = ["b" * 40]
+        fleet.merge_answer(
+            "app-1",
+            "a/b#3",
+            "b" * 40,
+            "2020-01-01T00:00:01Z",
+            "Merge a/b#2 at aaaaaaa and a/b#3 at bbbbbbb?",
+            "yes",
+        )
+        self.assertEqual(self.owner_read()["merge_relay"]["number"], 3)
+
+    def test_wait_does_not_require_or_enable_tracking_or_relays(self):
+        with patch.object(fleet, "me", "pi_one"), self.assertRaises(SystemExit):
+            fleet.merge_withdraw("a/b#2")
+        fleet.merge_withdraw("a/c#2")
+        self.assertNotIn("a/c", pulls.tracked(fleet))
+        fleet.merge_withdraw("a/b#2")
+        self.assertFalse(fleet.db.execute("SELECT * FROM merge_repos").fetchall())
+        self.prepare_merge()
+        with self.assertRaisesRegex(SystemExit, "newer answer"):
+            self.relay()
+
     def test_withdrawal_during_lookup_wins(self):
         self.prepare_merge()
+        fleet.db.create_function("current_timestamp", 0, lambda: "2020-01-01 00:00:02")
         self.relay()
 
         def withdraw(endpoint, query):
@@ -137,8 +179,6 @@ class PullTests(unittest.TestCase):
         self.gh.side_effect = None
         with self.assertRaisesRegex(SystemExit, "newer answer"):
             self.relay()
-        with fleet.db:
-            fleet.db.execute("UPDATE merge_quotes SET canceled='2020-01-01 00:00:02'")
         self.relay(second=3)
         self.assertIn("merge_relay", self.owner_read(2))
 

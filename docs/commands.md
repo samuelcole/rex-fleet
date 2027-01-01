@@ -31,7 +31,7 @@ shows the ID.
 | `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. Not for merges. |
 | `pr-relays OWNER/REPO on` or `off` | Coordinator: opt a tracked repository into merge relays or turn them off (default). |
 | `merge-answer TICKET OWNER/REPO#NUMBER SHA ANSWERED_AT 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
-| `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: cancel a pending relay. |
+| `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: record a stop, even before the first relay. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
@@ -154,22 +154,36 @@ approves nothing. Before the first merge check **every** relay; immediately
 before each merge run `read MAIL_ID` again. Require `merge_relay` for the
 right PR and full SHA. This rechecks local ownership and cancellation, not
 GitHub. Verify target branch, current open non-draft head, tested base, CI and
-project gates. Use the project's merge method with `gh pr merge 17 --repo
-example/app --match-head-commit FULL_SHA`. Fleet never merges.
+project gates. **Direct merges only. Never use `--auto`.** Check the PR's
+merge box for auto-merge or a queue entry, and the actual base branch's
+protection and active rulesets for a required merge queue. If any apply or
+you can't verify them, stop and ask. Even without `--auto`, `gh pr merge`
+can enable auto-merge or enqueue the PR on a queue-required branch. Never
+bypass the queue. For an immediate merge use the project's method with
+`gh pr merge 17 --repo example/app --match-head-commit FULL_SHA`. Fleet never
+merges.
 
 On failure stop the batch and check what actually landed. Report to the
 coordinator. Retry only after reconciling state and repeating all checks in a
-new landing turn. A changed PR head needs fresh approval. Follow project rules
-when the base moves; never assume a new combination passed.
+new landing turn. A changed PR head needs fresh approval unless the project's
+written rules carry it forward. In that case follow the project's own process:
+a Fleet relay still covers only the exact head shown. Follow project rules when
+the base moves; never assume a new combination passed.
 
-On withdrawal, run `merge-withdraw example/app#17` and alert the owner at once.
+If the person says wait, run `merge-withdraw example/app#17` and alert the
+owner at once, even if you haven't relayed anything yet. This records a stop
+for that PR in this fleet, even before tracking or opt-in. It enables neither
+and doesn't check GitHub, so verify the reference. Only a reply dated strictly
+after the last stop (UTC, to the second) can be relayed. Withdrawal can't stop
+a merge already in flight.
+
 A newer relay replaces the old one. `pr-own`, `pr-release`, `pr-relays ... off`
 and a coordinator change cancel relays. A canceled quote requires a reply dated
-after cancellation. Withdrawal can't stop a merge already in flight.
+after cancellation.
 
 **Local sender labels aren't authentication.** The worker trusts the coordinator's
 quote and timestamp; Fleet can't prove either. Ordinary mail, `answer`, handoffs
-and notices never authorize a merge. No relay approves a review, release,
+and notices never authorize a merge. No merge relay approves a review, release,
 production change, payment or credential. Stricter project rules win.
 
 ## Pull request ownership

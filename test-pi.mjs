@@ -46,6 +46,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.match(systemPrompt, /\*\*✅ Nothing needed from you\*\*/);
   assert.match(systemPrompt, /A worker's script that reports progress mails its own ticket/);
   assert.match(systemPrompt, /At your computer.*From your phone/);
+  assert.match(systemPrompt, /never --auto.*merge queue/);
   function request(action, params = {}) {
     return new Promise((resolve, reject) => {
       const socket = net.connect(address);
@@ -220,7 +221,11 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.deepEqual(commands[0], ["--fleet", "trial", "held"]);
   held = [later(55, Date.now() + 1_800_000)];
   handlers.session_shutdown();
+  process.env.REX_FLEET_ROLE = "worker";
   await handlers.session_start({}, ctx);
+  const worker = handlers.before_agent_start({ systemPrompt: "" }).systemPrompt;
+  assert.match(worker, /never --auto.*merge queue/);
+  assert.match(worker, /A merge relay never covers a production change/);
   tick();
   assert.equal(sent.length, 9);
   assert.equal(start().message.content, "Later 55");

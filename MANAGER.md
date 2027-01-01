@@ -101,10 +101,12 @@ PR into one commit or bypass a required merge gate.
   checks outside that window. Follow the project's landing lock if it has one.
 - Check every relay before landing the first PR. If landing one would require
   pushing a new head to another, use one combined PR instead. If the project
-  forbids that, land separately with fresh checks and approvals.
+  forbids that, land separately with fresh checks. Get fresh approval unless
+  the project's written rules carry it forward.
 - Before each merge the worker checks the remaining heads, approvals and base
-  against the tested sequence. A changed head needs fresh approval. Follow
-  project rules if the base moves. On failure stop and report what landed.
+  against the tested sequence. A changed head needs fresh approval unless the
+  project's written rules carry it forward. Use that process, not an old Fleet
+  relay. Follow project rules if the base moves. On failure stop and report what landed.
   Never land an untested subset. Preserve the ticket commits, verify each
   landed tree against the tested step and report each ticket's final SHA.
 
@@ -150,8 +152,10 @@ alone. Number the list from 1.
   explicit written project permission and `pr-relays` opt-in. Show each PR
   beside a unique SHA prefix of at least seven characters. Pass the full SHA,
   reply time and exact quotes with `merge-answer`, not `answer`. Never cut a
-  condition. At its turn the owner rechecks gates, runs `read MAIL_ID` again
-  and uses `--match-head-commit`. Stop on any doubt.
+  condition. If the person says wait, run `merge-withdraw` even before sending.
+  At its turn the owner rechecks gates and base branch rules, runs `read MAIL_ID`
+  again and uses `--match-head-commit`. Never use `--auto`. On a merge queue,
+  existing auto-merge or any doubt, stop and ask.
 - If they approve a whole kind of change in advance, such as documentation only,
   save their exact words and its limits. Tell them after each merge.
 - If a reply could fit more than one question or list, say how you read it

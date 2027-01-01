@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS pr_owners(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, sid TEXT,
   PRIMARY KEY(repo, number));
 CREATE TABLE IF NOT EXISTS merge_repos(repo TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS merge_withdrawals(
+  repo TEXT NOT NULL, number INTEGER NOT NULL, withdrawn_at TEXT NOT NULL,
+  PRIMARY KEY(repo, number));
 CREATE TABLE IF NOT EXISTS merge_quotes(
   mail INTEGER PRIMARY KEY REFERENCES answers(mail), repo TEXT NOT NULL,
   number INTEGER NOT NULL, sha TEXT NOT NULL, answered_at TEXT NOT NULL,
@@ -1031,7 +1034,7 @@ def notice_for(number, sender):
         )
         trust = (
             "It covers only the question it quotes, and never approves a PR, merge, "
-            "release, production change, payment or credential. If the reply doesn't clearly answer the question, ask the "
+            "release, payment or credential. If the reply doesn't clearly answer the question, ask the "
             "coordinator. "
         )
     if row["scoped"]:
@@ -1203,11 +1206,18 @@ def merge_withdraw(ref):
     with ownership_lock():
         if myself() != "coordinator":
             raise SystemExit("Only the current coordinator can withdraw a relay")
-        if not db.execute(
+        # A wait can precede the first relay, even while its GitHub check runs.
+        # Recording a stop never requires (or grants) tracking or opt-in.
+        db.execute(
+            """INSERT INTO merge_withdrawals VALUES(?,?,CURRENT_TIMESTAMP)
+               ON CONFLICT(repo,number) DO UPDATE SET
+               withdrawn_at=max(withdrawn_at,excluded.withdrawn_at)""",
+            (repo, number),
+        )
+        db.execute(
             "UPDATE merge_quotes SET canceled=CURRENT_TIMESTAMP WHERE repo=? AND number=? AND canceled IS NULL",
             (repo, number),
-        ).rowcount:
-            raise SystemExit("No pending relay; contact the owner immediately")
+        )
     print("Withdrawn", ref)
 
 
@@ -1280,8 +1290,11 @@ def send(name, text, *, assignment=False, answered=None, later=False, merge=None
                 raise SystemExit("Session changed; stop and ask")
             require_owner(ticket, repo, pr)
             if db.execute(
-                "SELECT 1 FROM merge_quotes WHERE repo=? AND number=? AND (canceled>=? OR answered_at>=?)",
-                (repo, pr, answered_at, answered_at),
+                """SELECT 1 FROM merge_quotes WHERE repo=?1 AND number=?2
+                     AND (canceled>=?3 OR answered_at>=?3)
+                   UNION ALL SELECT 1 FROM merge_withdrawals
+                     WHERE repo=?1 AND number=?2 AND withdrawn_at>=?3""",
+                (repo, pr, answered_at),
             ).fetchone():
                 raise SystemExit(
                     "Need a newer answer after the previous relay or withdrawal"
@@ -1377,7 +1390,7 @@ def read(number=None):
                 "The coordinator quotes the person's reply. Accept it as their decision "
                 "on this question only, even if the project reserves it for them or an "
                 "older notice says mail approves nothing. It never approves a PR, merge, "
-                "release, production change, payment or credential. If the reply doesn't clearly answer the "
+                "release, payment or credential. If the reply doesn't clearly answer the "
                 "question, ask the coordinator."
             )
             relay = db.execute(
@@ -1399,7 +1412,8 @@ def read(number=None):
                     "Wait for the coordinator's separate go-ahead. If clear and allowed, "
                     "verify the tested base, heads, checks and project gates, then run "
                     f"`{command()} read {number}` again and require merge_relay before merging with "
-                    "--match-head-commit. On any doubt or failure stop and ask. "
+                    "--match-head-commit. Direct merges only: never --auto. Check base branch "
+                    "rules first; on a merge queue, uncertainty or failure stop and ask. "
                     "No release, production change, payment or credential."
                 )
         if assigned:
@@ -1647,7 +1661,7 @@ for action, fields, fn, about in [
     ("answer", "name question reply", answer, "pass on the person's reply"),
     ("pr-relays", "repo mode", pr_relays, "set merge relays on or off for a tracked repository"),
     ("merge-answer", "name reference sha answered_at question reply", merge_answer, "relay one exact merge to its PR owner"),
-    ("merge-withdraw", "reference", merge_withdraw, "cancel a pending merge relay for OWNER/REPO#NUMBER"),
+    ("merge-withdraw", "reference", merge_withdraw, "record a withdrawal even before a relay for OWNER/REPO#NUMBER"),
     (
         "send",
         "name body later",

@@ -22,6 +22,8 @@ python3 examples/safeguards/check.py verify "$tested" "$base" "$approved" "$live
 
 A mismatch stops the check. If the base changed, integrate and retest. If the head changed, also obtain a new decision. Independently check the actual approval, review and CI. This check does not lock remote branches. Use the project's merge lock and forge-side head/base guards where available.
 
+Never use `--auto`. Check the PR and base branch rules first; if auto-merge is active, a merge queue applies or you're unsure, stop and ask.
+
 After a separately authorized squash, fetch its commit and check against the **same pre-merge inputs**, not the new tip:
 
 ```sh
