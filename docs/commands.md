@@ -28,7 +28,10 @@ shows the ID.
 | `register coordinator` | Make the current OpenCode session the coordinator. |
 | `spawn TICKET MODEL DIRECTORY [--harness pi\|claude]` | Open a worker's tab. The directory must exist. |
 | `assign TICKET 'brief'` | Tell a worker with an open tab to start its ticket. |
-| `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. |
+| `answer TICKET 'question' 'reply'` | Pass on the person's reply to a question, word for word. Not for merges. |
+| `merge-answer TICKET 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
+| `merge-check MAIL_ID` | Owner: check and consume that relay just before merging. |
+| `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: cancel a pending relay. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
@@ -120,6 +123,40 @@ worker with an open tab.
 
 Fleet can't check what the person said. `human_authority` stays `false`, and the worker
 relies on the coordinator's quote.
+
+## One merge
+
+If project rules allow, ask exactly `Merge OWNER/REPO#NUMBER at FULL_SHA?`
+with the full 40-character lowercase head. Put the recommendation outside
+that question. Only the current coordinator, after the person answers in
+that session, can pass their exact words to the author worker:
+
+```sh
+fleet.py --fleet my-project merge-answer APP-12 '2. Merge example/app#17 at 0123456789abcdef0123456789abcdef01234567?' '2 yes'
+```
+
+Use the same number in both quotes, or omit both numbers for a single
+question and `yes`. Case of `yes` doesn't matter. Never paraphrase a reply
+into this form. If unclear, stop and ask. If the author session is gone,
+first assign its replacement with `pr-own`. Fleet checks ownership and the
+open, non-draft GitHub head. It keeps the quote in local mail, not on GitHub.
+
+The owner reads `merge_relay`, checks the quote, target branch, current head,
+checks and project gates, then runs `merge-check MAIL_ID` immediately before
+merging. It rechecks coordinator, owner and GitHub head and consumes the relay.
+Only on success, use the project's merge method with `gh pr merge 17 --repo
+example/app --match-head-commit FULL_SHA`. Fleet never merges. Stop on any
+mismatch, failure or intervening push; ask again rather than retry the quote.
+
+On withdrawal, run `merge-withdraw example/app#17` and alert the owner at once.
+A new relay for the PR replaces the old one. `pr-own`, `pr-release` and a
+coordinator change cancel pending relays. Withdrawal can't stop a merge already
+checked. Fleet compares current heads, not push history or changes to the base.
+
+**Local sender labels aren't authentication.** The worker trusts the coordinator's
+quote; Fleet can't prove the person said it. Ordinary mail, `answer`, handoffs
+and notices never authorize a merge. No relay approves a review, release,
+production change, payment or credential. Stricter project rules win.
 
 ## Pull request ownership
 

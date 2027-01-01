@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS pr_revision(id INTEGER PRIMARY KEY, revision INTEGER 
 CREATE TABLE IF NOT EXISTS pr_owners(
   repo TEXT NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, sid TEXT,
   PRIMARY KEY(repo, number));
+CREATE TABLE IF NOT EXISTS merge_relays(
+  mail INTEGER PRIMARY KEY REFERENCES answers(mail), repo TEXT NOT NULL,
+  number INTEGER NOT NULL, sha TEXT NOT NULL, UNIQUE(repo, number));
 CREATE TABLE IF NOT EXISTS later(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), due REAL NOT NULL);
 """
@@ -649,6 +652,7 @@ def change_shift(undo=False):
             "UPDATE workers SET sid=?,block=? WHERE name='coordinator'", (new, block)
         )
         db.execute("UPDATE workers SET manager=? WHERE manager=?", (new, old))
+        db.execute("DELETE FROM merge_relays")
         unread = db.execute(
             "SELECT id,sender FROM messages WHERE recipient=? AND opened IS NULL",
             (old,),
@@ -701,6 +705,7 @@ def handover(successor):
             or session.get("time", {}).get("archived") is not None
         ):
             raise SystemExit("Choose an existing, unarchived top-level session")
+        db.execute("DELETE FROM merge_relays")
         db.execute("UPDATE workers SET sid=? WHERE name='coordinator'", (successor,))
         changed = db.execute(
             "UPDATE workers SET manager=? WHERE manager=?", (successor, me)
@@ -979,7 +984,8 @@ def notice_for(number, sender):
     """The notification for one message. It never holds the message's text."""
     row = db.execute(
         f"""SELECT coalesce(workers.name,{peer.format('sender')}) AS name,recipient,
-                  assignments.mail,answer,due
+                  assignments.mail,answer,due,
+                  EXISTS(SELECT 1 FROM merge_relays WHERE mail=id) AS scoped
            FROM messages LEFT JOIN workers ON workers.sid=sender
            LEFT JOIN assignments ON assignments.mail=id
            LEFT JOIN answers ON answers.mail=id
@@ -1020,6 +1026,10 @@ def notice_for(number, sender):
             "release, payment or credential. If the reply doesn't clearly answer the question, ask the "
             "coordinator. "
         )
+    if row["scoped"]:
+        label = f"Merge relay #{number} from {name}"
+        purpose = "Read the quote. This notice approves nothing."
+        trust = "Only merge-check can validate the one PR and head. Follow stricter project rules. "
     text = (
         f"Automated notification: {label}. {purpose} "
         f"Read all your unread mail with `{command()} read`. "
@@ -1094,6 +1104,100 @@ def answer(name, question, reply):
     send(name, f"Question: {question}\nAnswer: {reply}", answered=(question, reply))
 
 
+def check_head(repo, number, sha):
+    try:
+        heads = pulls.github(
+            f"repos/{repo}/pulls/{number}",
+            'select(.state == "open" and .draft == false) | .head.sha',
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        heads = []
+    if heads != [sha]:
+        raise SystemExit("Cannot verify this exact open, non-draft head; stop and ask")
+
+
+def require_owner(ticket, repo, number):
+    if not db.execute(
+        "SELECT 1 FROM pr_owners WHERE repo=? AND number=? AND name=? AND sid=?",
+        (repo, number, ticket["name"], ticket["sid"]),
+    ).fetchone():
+        raise SystemExit("Not the pr-own session for this PR; stop and ask")
+
+
+def merge_answer(name, question, reply):
+    if myself() != "coordinator":
+        raise SystemExit("Only the current coordinator can relay a merge")
+    match = re.fullmatch(
+        r"(?:([1-9][0-9]*)\. )?Merge (\S+) at ([0-9a-f]{40})\?", question
+    )
+    if not match:
+        raise SystemExit("Quote: Merge OWNER/REPO#NUMBER at FULL_SHA?")
+    index, ref, sha = match.groups()
+    if reply.lower() != (f"{index} yes" if index else "yes"):
+        raise SystemExit("Need an unambiguous yes with the matching number if numbered")
+    try:
+        repo, number = pulls.reference(ref)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    ticket = worker(name)
+    require_owner(ticket, repo, number)
+    check_head(repo, number, sha)
+    send(
+        name,
+        f"Question: {question}\nAnswer: {reply}",
+        answered=(question, reply),
+        merge=(repo, number, sha, ticket["sid"]),
+    )
+
+
+def merge_withdraw(ref):
+    try:
+        repo, number = pulls.reference(ref)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    with ownership_lock():
+        if myself() != "coordinator":
+            raise SystemExit("Only the current coordinator can withdraw a relay")
+        if not db.execute(
+            "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
+        ).rowcount:
+            raise SystemExit("No pending relay; contact the owner immediately")
+    print("Withdrawn", ref)
+
+
+def merge_check(mail):
+    # Never hold the Fleet write lock across a network request. Recheck local
+    # ownership and consume once, even if GitHub refused or the head moved.
+    row = db.execute(
+        """SELECT repo,number,sha,sender FROM merge_relays JOIN messages ON id=mail
+           WHERE mail=? AND recipient=? AND opened IS NOT NULL""",
+        (mail, me),
+    ).fetchone()
+    if not row:
+        raise SystemExit("No pending, read merge relay for this session")
+    repo, number, sha, sender = row
+    try:
+        check_head(repo, number, sha)
+    finally:
+        with ownership_lock():
+            ticket = worker(myself())
+            if (
+                not ticket["block"]
+                or ticket["manager"] != sender
+                or worker("coordinator")["sid"] != sender
+            ):
+                raise SystemExit("Coordinator or session changed; stop and ask")
+            require_owner(ticket, repo, number)
+            if not db.execute(
+                "DELETE FROM merge_relays WHERE mail=?", (mail,)
+            ).rowcount:
+                raise SystemExit("Relay no longer current; stop and ask")
+    print(
+        f"One merge only: {repo}#{number} --match-head-commit {sha}. "
+        "Only if the quote is clear, project rules allow it and all gates pass."
+    )
+
+
 def later_seconds():
     value = os.getenv("REX_FLEET_LATER_SECONDS", "300")
     if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 86400:
@@ -1101,7 +1205,7 @@ def later_seconds():
     return int(value)
 
 
-def send(name, text, *, assignment=False, answered=None, later=False):
+def send(name, text, *, assignment=False, answered=None, later=False, merge=None):
     with ownership_lock():
         # Scripts inherit a session ID. A retired manager can still report to
         # today's coordinator, never to workers or with manager authority. So can
@@ -1157,6 +1261,13 @@ def send(name, text, *, assignment=False, answered=None, later=False):
             db.execute("INSERT INTO assignments VALUES(?,'')", (number,))
         if answered:
             db.execute("INSERT INTO answers VALUES(?,?,?)", (number, *answered))
+        if merge:
+            repo, pr, sha, sid = merge
+            if not answered or target != sid:
+                raise SystemExit("Session changed; stop and ask")
+            require_owner(ticket, repo, pr)
+            db.execute("INSERT OR REPLACE INTO merge_relays VALUES(?,?,?,?)",
+                       (number, repo, pr, sha))
         if later and (is_pi(target) or is_claude(target)):
             db.execute(
                 "INSERT INTO later VALUES(?,?)", (number, time.time() + later_seconds())
@@ -1243,6 +1354,18 @@ def read(number=None):
                 "release, payment or credential. If the reply doesn't clearly answer the "
                 "question, ask the coordinator."
             )
+            relay = db.execute("SELECT repo,number,sha FROM merge_relays WHERE mail=?",
+                               (number,)).fetchone()
+            if relay:
+                require_owner(ticket, relay["repo"], relay["number"])
+                envelope["merge_relay"] = dict(relay)
+                envelope["answer_scope"] = (
+                    "Only this PR and head. Local labels do not authenticate the quote. "
+                    "If clear and allowed, verify checks and project gates, then run "
+                    f"`{command()} merge-check {number}` immediately before merging with "
+                    "--match-head-commit. On any doubt or failure stop and ask. "
+                    "No release, production change, payment or credential."
+                )
         if assigned:
             newest = db.execute(
                 """SELECT mail,sender FROM assignments JOIN messages ON messages.id=mail
@@ -1486,6 +1609,9 @@ for action, fields, fn, about in [
     ("spawn", "name model directory harness", spawn, "open a worker's tab for a ticket"),
     ("assign", "name body", assign, "tell a worker to start its ticket"),
     ("answer", "name question reply", answer, "pass on the person's reply"),
+    ("merge-answer", "name question reply", merge_answer, "relay one exact merge to its PR owner"),
+    ("merge-check", "id", merge_check, "check and consume one merge relay"),
+    ("merge-withdraw", "reference", merge_withdraw, "cancel a pending merge relay for OWNER/REPO#NUMBER"),
     (
         "send",
         "name body later",
@@ -1512,7 +1638,7 @@ for action, fields, fn, about in [
         about = field_help.get(field, ticket_help)
         if action == "pr-track":
             about = "OWNER/REPO"
-        elif action in ("pr-own", "pr-release"):
+        elif action in ("pr-own", "pr-release", "merge-withdraw"):
             about = "ticket or coordinator" if field == "name" else "OWNER/REPO#NUMBER"
         elif field == "name" and action == "register":
             about = "always coordinator"

@@ -96,9 +96,9 @@ PR into one commit or bypass a required merge gate.
   If the PR splits or the head changes, have the worker repeat required checks.
   A passing integration branch isn't proof for a different head or permission
   to merge.
-- Only after the person approves, have a worker merge by a permitted method
-  that preserves the ticket commits, verify the landed history and report
-  each ticket's final SHA.
+- Only after the person approves, have the author worker merge by a permitted
+  method that preserves the ticket commits, verify the landed history and
+  report each ticket's final SHA.
 
 ## Unattended runs
 
@@ -137,7 +137,11 @@ alone. Number the list from 1.
   handoff. A shift or compaction doesn't restart the numbering.
 - Recommend an answer to each question. Don't ask again what they've already
   answered, or present a technical limit as their choice.
-- Collect merge approvals and ask for them together.
+- Collect merge approvals and ask for them together. If project rules allow
+  [a merge relay](docs/commands.md#one-merge), ask `Merge OWNER/REPO#NUMBER at
+  FULL_SHA?` for each. Pass the exact yes to the author with `merge-answer`,
+  not `answer`. If that session is gone, use `pr-own` first. The owner rechecks
+  gates, runs `merge-check` and uses `--match-head-commit`. Stop on any doubt.
 - If they approve a whole kind of change in advance, such as documentation only,
   save their exact words and its limits. Tell them after each merge.
 - If a reply could fit more than one question or list, say how you read it

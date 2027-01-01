@@ -129,9 +129,10 @@ management. We wrote down what we learned:
 - **Mail is not authentication.** Any program running as you can forge a sender or
   read the messages, which are stored as plain text. Use Fleet on an account you
   trust, and keep secrets out of mail.
-- **Approval rules are instructions, not locks.** Fleet labels agent mail and tells
-  workers it can't approve a merge. Your harness's permissions and your
-  repository's branch protection are what stop one.
+- **Approval rules are instructions, not locks.** Where allowed, the PR owner can
+  act on [one exact merge relay](docs/commands.md#one-merge). Fleet checks the
+  owner and head, not whether the person said yes. Keep branch protection and
+  harness permissions in place.
 
 ## More
 

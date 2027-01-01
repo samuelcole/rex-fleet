@@ -172,6 +172,10 @@ def own(f, name, refs):
         if tuple(row) != tuple(f.worker(name)):
             raise SystemExit("Session changed; retry")
         for repo, number in assignments:
+            # A relay never follows a transfer, even if ownership moves back.
+            f.db.execute(
+                "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
+            )
             # Handover changes responsibility, not the worker's open-PR history.
             f.db.execute(
                 "INSERT OR IGNORE INTO pr_work VALUES(?,?,?)",
@@ -204,6 +208,9 @@ def release(f, ref):
             "INSERT OR IGNORE INTO pr_released SELECT repo,number,name FROM pr_work"
             " WHERE repo=? AND number=?",
             (repo, number),
+        )
+        f.db.execute(
+            "DELETE FROM merge_relays WHERE repo=? AND number=?", (repo, number)
         )
         f.db.execute("DELETE FROM pr_owners WHERE repo=? AND number=?", (repo, number))
         f.db.execute("DELETE FROM pr_work WHERE repo=? AND number=?", (repo, number))

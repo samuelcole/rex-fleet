@@ -44,6 +44,96 @@ class PullTests(unittest.TestCase):
         patch("builtins.print").start()
         pulls.track(fleet, ["A/B"])
 
+    sha = "a" * 40
+    question = f"2. Merge a/b#2 at {sha}?"
+
+    def prepare_merge(self):
+        pulls.own(fleet, "app-1", ["a/b#2"])
+        self.gh.return_value = [self.sha]
+
+    def test_merge_only_once_after_read_by_owner(self):
+        self.prepare_merge()
+        fleet.merge_answer("app-1", self.question, "2 Yes")
+        self.assertIn("Merge relay #1", str(self.pi.call_args))
+        for fleet.me in ("pi_manager", "claude_two", "pi_one"):
+            with self.assertRaises(SystemExit):
+                fleet.merge_check(1)
+        with patch("builtins.print") as output:
+            fleet.read(1)
+            mail = json.loads(output.call_args.args[0])
+            self.assertEqual(
+                mail["merge_relay"], {"repo": "a/b", "number": 2, "sha": self.sha}
+            )
+            self.assertEqual(
+                mail["relayed_answer"], {"question": self.question, "answer": "2 Yes"}
+            )
+            self.assertFalse(mail["human_authority"])
+            fleet.merge_check(1)
+            self.assertIn(
+                f"a/b#2 --match-head-commit {self.sha}", output.call_args.args[0]
+            )
+        with self.assertRaises(SystemExit):
+            fleet.merge_check(1)
+
+    def test_invalid_merge_relays(self):
+        self.prepare_merge()
+        for ticket, question, reply in [
+            ("app-2", self.question, "2 yes"),
+            ("app-1", self.question.replace("#2", "#1"), "2 yes"),
+            ("app-1", self.question.replace(self.sha, "a" * 7), "2 yes"),
+            ("app-1", self.question.replace(self.sha, "b" * 40), "2 yes"),
+            ("app-1", self.question, "1 yes"),
+            ("app-1", self.question, "2 yes if ready"),
+        ]:
+            with (
+                self.subTest(ticket=ticket, question=question, reply=reply),
+                self.assertRaises(SystemExit),
+            ):
+                fleet.merge_answer(ticket, question, reply)
+        fleet.me = "claude_two"
+        with self.assertRaises(SystemExit):
+            fleet.merge_answer("app-1", self.question, "2 yes")
+        self.assertFalse(fleet.db.execute("SELECT * FROM messages").fetchall())
+
+    def test_plain_mail_and_ordinary_answers_never_grant_merge(self):
+        self.prepare_merge()
+        fleet.send("app-1", f"Question: {self.question}\nAnswer: 2 yes")
+        fleet.answer("app-1", self.question, "2 yes")
+        fleet.me = "pi_one"
+        fleet.read()
+        for mail in (1, 2):
+            with self.assertRaises(SystemExit):
+                fleet.merge_check(mail)
+
+    def test_merge_rechecks_after_delivery(self):
+        self.prepare_merge()
+        for mail, change in enumerate(
+            ("withdraw", "transfer", "head", "offline", "shift"), 1
+        ):
+            fleet.merge_answer("app-1", self.question, "2 yes")
+            with patch.object(fleet, "me", "pi_one"):
+                fleet.read(mail)
+            if change == "withdraw":
+                fleet.merge_withdraw("a/b#2")
+            elif change == "transfer":
+                pulls.own(fleet, "coordinator", ["a/b#2"])
+                pulls.own(fleet, "app-1", ["a/b#2"])
+            elif change == "head":
+                self.gh.return_value = ["b" * 40]
+            elif change == "offline":
+                self.gh.return_value = []
+            else:
+                with fleet.db:
+                    fleet.db.execute(
+                        "UPDATE workers SET sid='pi_new' WHERE name='coordinator'"
+                    )
+            with patch.object(fleet, "me", "pi_one"):
+                with self.assertRaises(SystemExit):
+                    fleet.merge_check(mail)
+                self.gh.return_value = [self.sha]
+                with self.assertRaises(SystemExit):
+                    fleet.merge_check(mail)
+
     def test_draft_and_regular_across_pages(self):
         self.assertEqual(
             pulls.inspect(fleet)[1], ["a/b#1 (draft): no owner", "a/b#2: no owner"]
