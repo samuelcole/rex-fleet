@@ -104,7 +104,9 @@ The other coordinator sees it from `fleet:my-project`, and replies with
   Don't send it again. OpenCode can't say whether a tab is open, so the sender is told
   that instead.
 - During a shift it goes to whoever is coordinator at that moment, and unread mail
-  moves to the new one when they take over.
+  moves to the new one when they take over. Fleet checks the sender's role before it
+  waits for the other fleet, so a message already on its way still arrives if the
+  sender is replaced meanwhile.
 
 The mail is stored in the receiving fleet, so its number belongs to that fleet and the
 sender can't use `notify` on it. If that fleet's sessions were opened before this

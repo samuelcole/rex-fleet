@@ -195,10 +195,37 @@ class BetweenFleets(unittest.TestCase):
         )
         self.cmd.side_effect = FileNotFoundError
         self.assertIn("Can't confirm", self.text(fleet.send, "fleet:blue", "four"))
+        self.cmd.side_effect = None
+        for garbled in (None, {}, ["x"], [None], [{"status": "idle"}], [{"sessionId": 3}]):
+            self.cmd.return_value = garbled
+            with self.subTest(garbled=garbled):
+                said = self.text(fleet.send, "fleet:blue", "five")
+                self.assertIn("Can't confirm", said)
+                self.assertIn("don't send it again", said)
+        self.cmd.return_value = [{"sessionId": claude[7:]}]  # Listed, so it's running.
+        self.assertIn("gets it now", self.text(fleet.send, "fleet:blue", "six"))
         self.be("blue", claude)
         self.assertEqual(json.loads(self.text(fleet.read, 1))["agent"], "fleet:red")
         fleet.send("fleet:red", "reply")
         self.assertEqual(self.call.call_args.args, (pi[0], "notice"))
+
+    def test_status_survives_a_garbled_claude_list(self):
+        self.make_claude()
+        self.be("blue", claude)
+        mine = {"sessionId": claude[7:]}
+        for listed, shown in (
+            ([mine], "unknown"),
+            ([dict(mine, status=None)], "unknown"),
+            ([dict(mine, status=3)], "unknown"),
+            (None, "unknown"),
+            (["x"], "unknown"),
+            ([{"status": "idle"}], "unknown"),
+            ([None, dict(mine, status="idle")], "idle"),
+            ([], "offline"),
+        ):
+            self.cmd.return_value = listed
+            with self.subTest(listed=listed):
+                self.assertIn(f"coordinator {claude} {shown} ", self.text(fleet.status))
 
     def test_opencode_coordinator(self):
         with self.dbs["blue"] as db:
@@ -207,6 +234,10 @@ class BetweenFleets(unittest.TestCase):
             said = self.text(fleet.send, "fleet:blue", "hi")
         self.assertEqual(api.call_args.args[0], "/ses_blue/synthetic")
         self.assertIn("Can't confirm", said)
+        self.assertNotIn("can't hold mail", said)
+        with patch("fleet.api"):
+            said = self.text(fleet.send, "fleet:blue", "hi", later=True)
+        self.assertIn("OpenCode can't hold mail, so it's delivered now", said)
 
     def start_shift(self):
         with self.dbs["blue"] as db:

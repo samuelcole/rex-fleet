@@ -1289,12 +1289,15 @@ def send_fleet(name, text, later=False):
                 due = time.time() + later_seconds()
                 db.execute("INSERT INTO later VALUES(?,?)", (number, due))
         print(f"Stored {number} in fleet {name}", flush=True)
+        if later and not due:
+            print("OpenCode can't hold mail, so it's delivered now")
         try:
             if is_claude(target):
                 from claude_bridge import active, wake
 
                 wake(state, target, number, due)
-                running = target in active(cmd)
+                sessions = active(cmd)
+                running = target in sessions or (None if None in sessions else False)
             elif is_pi(target):
                 pi_call(target, "notice", notice=notice_for(number, me))
                 running = True
@@ -1616,8 +1619,12 @@ def status():
             from claude_bridge import active as sessions
 
             if claude_active is None:
-                claude_active = sessions(cmd)
-            print(row["name"], sid, claude_active.get(sid, "offline"), row["block"])
+                try:
+                    claude_active = sessions(cmd)
+                except ValueError:
+                    claude_active = {None: "unknown"}
+            missing = "unknown" if None in claude_active else "offline"
+            print(row["name"], sid, claude_active.get(sid, missing), row["block"])
             continue
         if is_pi(sid):
             try:

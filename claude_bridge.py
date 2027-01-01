@@ -149,11 +149,18 @@ def hook(state, sid, event):
 
 
 def active(cmd):
-    return {
-        "claude_" + item["sessionId"]: item["status"]
-        for item in cmd("claude", "agents", "--json")
-        if item.get("sessionId")
-    }
+    """Listed sessions and their states. A None key means some had no usable ID,
+    so a session missing from the result may still be running."""
+    sessions = cmd("claude", "agents", "--json")
+    if not isinstance(sessions, list):
+        raise ValueError("Claude Code didn't list its sessions; try again")
+    found = {}
+    for item in sessions:
+        sid = item.get("sessionId") if isinstance(item, dict) else None
+        state = item.get("status") if isinstance(item, dict) else None
+        key = "claude_" + sid if isinstance(sid, str) and sid else None
+        found[key] = state if isinstance(state, str) and state else "unknown"
+    return found
 
 
 def has_history(sid):
