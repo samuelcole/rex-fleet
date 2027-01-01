@@ -44,6 +44,185 @@ class PullTests(unittest.TestCase):
         patch("builtins.print").start()
         pulls.track(fleet, ["A/B"])
 
+    sha = "a" * 40
+    question = f"2. Merge a/b#2 at {sha}?"
+
+    def prepare_merge(self):
+        pulls.own(fleet, "app-1", ["a/b#2"])
+        self.gh.return_value = [self.sha]
+        fleet.pr_relays("a/b", "on")
+
+    def relay(
+        self, question=question, reply="yes", *, ticket="app-1", sha=sha, second=1
+    ):
+        fleet.merge_answer(
+            ticket, "a/b#2", sha, f"2020-01-01T00:00:{second:02}Z", question, reply
+        )
+
+    def owner_read(self, mail=1):
+        with patch.object(fleet, "me", "pi_one"), patch("builtins.print") as output:
+            fleet.read(mail)
+            return json.loads(output.call_args.args[0])
+
+    def test_merge_opt_in_is_per_repository_and_off_by_default(self):
+        pulls.own(fleet, "app-1", ["a/b#2"])
+        self.gh.return_value = [self.sha]
+        pulls.track(fleet, ["a/c"])
+        fleet.pr_relays("a/c", "on")
+        with self.assertRaisesRegex(SystemExit, "off"):
+            self.relay()
+        with patch.object(fleet, "me", "pi_one"), self.assertRaises(SystemExit):
+            fleet.pr_relays("a/b", "on")
+        fleet.pr_relays("a/b", "on")
+        self.relay()
+        self.assertIn("Merge relay #1", str(self.pi.call_args))
+        self.assertEqual(self.owner_read(), self.owner_read())
+        mail = self.owner_read()
+        self.assertEqual(mail["merge_relay"]["answered_at"], "2020-01-01 00:00:01")
+        self.assertEqual(mail["merge_relay"]["sha"], self.sha)
+        self.assertFalse(mail["human_authority"])
+        fleet.pr_relays("a/b", "off")
+        fleet.pr_relays("a/b", "on")
+        self.assertNotIn("merge_relay", self.owner_read())
+
+    def test_merge_question_binds_only_adjacent_head(self):
+        self.prepare_merge()
+        for i, question in enumerate(
+            (
+                "Merge a/b#2 at aaaaaaa and a/b#3 at bbbbbbb?",
+                "Merge a/b#2 at aaaaaaa (fixes #7)?",
+                "Merge a/b#2 at aaaaaaa, tested 20270101?",
+                "Merge a/b#2 at aaaaaaa, CI run 53179490365?",
+                "Merge a/b#2 at aaaaaaa onto main bbbbbbb?",
+            ),
+            1,
+        ):
+            self.relay(question, second=i)
+            self.assertEqual(self.owner_read(i)["relayed_answer"]["question"], question)
+
+    def test_merge_replies_are_quotes_not_parsed_consent(self):
+        self.prepare_merge()
+        question = f"2. Merge [#2](https://github.com/a/b/pull/2) at `{self.sha[:7]}`?"
+        for i, reply in enumerate(
+            ("1 yes 2: yes", "merge", "2 a, this is how it already works"), 1
+        ):
+            self.relay(question, reply, second=i)
+            with patch.object(fleet, "me", "pi_one"), patch("builtins.print") as output:
+                fleet.read(i)
+                mail = json.loads(output.call_args.args[0])
+                self.assertEqual(
+                    mail["relayed_answer"], {"question": question, "answer": reply}
+                )
+                self.assertIn("not consent", mail["answer_scope"])
+        with self.assertRaises(SystemExit):
+            self.relay(question, sha=self.sha[:7])
+        self.gh.return_value = ["b" * 40]
+        with self.assertRaises(SystemExit):
+            self.relay(question, second=4)
+
+    def test_withdrawal_during_lookup_wins(self):
+        self.prepare_merge()
+        self.relay()
+
+        def withdraw(endpoint, query):
+            with patch.object(fleet, "me", "pi_manager"):
+                fleet.merge_withdraw("a/b#2")
+            return [self.sha]
+
+        self.gh.side_effect = withdraw
+        with self.assertRaisesRegex(SystemExit, "newer answer"):
+            self.relay(second=2)
+        self.assertIn("Withdrawn", self.owner_read()["answer_scope"])
+        self.assertNotIn("merge_relay", self.owner_read())
+        self.gh.side_effect = None
+        with self.assertRaisesRegex(SystemExit, "newer answer"):
+            self.relay()
+        with fleet.db:
+            fleet.db.execute("UPDATE merge_quotes SET canceled='2020-01-01 00:00:02'")
+        self.relay(second=3)
+        self.assertIn("merge_relay", self.owner_read(2))
+
+    def test_merge_needs_verified_open_head_and_original_reply_time(self):
+        self.prepare_merge()
+        for heads in ([], ["inactive"], [self.sha, self.sha]):
+            self.gh.return_value = heads
+            with self.assertRaises(SystemExit):
+                self.relay()
+        self.gh.return_value = [self.sha]
+        with self.assertRaisesRegex(SystemExit, "future"):
+            fleet.merge_answer(
+                "app-1", "a/b#2", self.sha, "9999-01-01T00:00:00Z", self.question, "yes"
+            )
+        self.relay()
+        with fleet.db:
+            fleet.db.execute("UPDATE pr_owners SET sid='pi_other'")
+        with self.assertRaisesRegex(SystemExit, "pr-own"):
+            self.owner_read()
+
+    def test_invalid_merge_relays(self):
+        self.prepare_merge()
+        for ticket, question, reply in [
+            ("app-2", self.question, "2 yes"),
+            ("app-1", self.question.replace("#2", "#1"), "2 yes"),
+            ("app-1", self.question.replace(self.sha, "a" * 6), "2 yes"),
+            ("app-1", self.question.replace(self.sha, "b" * 40), "2 yes"),
+            ("app-1", "3. **Merge:** #2? I recommend yes.", "yes"),
+            ("app-1", "Merge a/b#2 at bbbbbbb and a/b#3 at aaaaaaa?", "yes"),
+            ("app-1", "Merge a/b#2 and a/b#3 at aaaaaaa?", "yes"),
+            ("app-1", self.question, " "),
+        ]:
+            with (
+                self.subTest(ticket=ticket, question=question, reply=reply),
+                self.assertRaises(SystemExit),
+            ):
+                self.relay(question, reply, ticket=ticket)
+        fleet.me = "claude_two"
+        with self.assertRaises(SystemExit):
+            self.relay()
+        self.assertFalse(fleet.db.execute("SELECT * FROM messages").fetchall())
+
+    def test_plain_mail_and_ordinary_answers_never_grant_merge(self):
+        self.prepare_merge()
+        fleet.send("app-1", f"Question: {self.question}\nAnswer: 2 yes")
+        fleet.answer("app-1", self.question, "2 yes")
+        for mail in (1, 2):
+            self.assertNotIn("merge_relay", self.owner_read(mail))
+
+    def test_transfer_cancels_even_if_owner_returns(self):
+        self.prepare_merge()
+        self.relay()
+        pulls.own(fleet, "coordinator", ["a/b#2"])
+        pulls.own(fleet, "app-1", ["a/b#2"])
+        self.assertNotIn("merge_relay", self.owner_read())
+
+    def test_release_cancels_relay(self):
+        self.prepare_merge()
+        self.relay()
+        self.gh.side_effect = None
+        self.gh.return_value = ["closed"]
+        pulls.release(fleet, "a/b#2")
+        self.assertIsNotNone(
+            fleet.db.execute("SELECT canceled FROM merge_quotes").fetchone()[0]
+        )
+        self.assertNotIn("merge_relay", self.owner_read())
+
+    def test_handover_cancels_even_if_manager_returns(self):
+        with fleet.db:
+            fleet.db.execute(
+                "UPDATE workers SET sid='ses_old' WHERE name='coordinator'"
+            )
+            fleet.db.execute(
+                "UPDATE workers SET manager='ses_old' WHERE manager='pi_manager'"
+            )
+        fleet.me = "ses_old"
+        self.prepare_merge()
+        self.relay()
+        with patch.object(fleet, "api", side_effect=lambda path: {"id": path[1:]}):
+            fleet.handover("ses_new")
+            fleet.me = "ses_new"
+            fleet.handover("ses_old")
+        self.assertNotIn("merge_relay", self.owner_read())
+
     def test_draft_and_regular_across_pages(self):
         self.assertEqual(
             pulls.inspect(fleet)[1], ["a/b#1 (draft): no owner", "a/b#2: no owner"]
