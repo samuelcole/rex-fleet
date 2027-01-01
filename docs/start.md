@@ -95,6 +95,8 @@ updating Fleet, run `watchers-stop` and `start` to use the new version.
 - It notes a watcher's children every 15 seconds. If the keeper and the watcher are both
   killed, the next keeper can miss a child started since then. The same goes for a watcher
   started while the disk is full.
+- On Linux, changing the clock also changes the start times it checks. If the keeper is
+  killed and the clock then changes, the next keeper can miss the old copies.
 - It knows whether a watcher is running, not whether it's doing its job. A watcher that
   hangs counts as running.
 - The busy reminder can't tell a hung command from a long one. It needs an hour of

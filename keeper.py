@@ -93,6 +93,9 @@ def config():
 # alone could belong to something unrelated by now.
 
 known = {}  # name: (group, {pid: start time}), for groups this process looks after
+# Groups led by the keeper or by its own child. A child that ended isn't gone until the
+# keeper waits for it, so its number can't be used again, whatever ps says.
+own = set()
 
 
 def record(name):
@@ -134,10 +137,12 @@ def running(name):
             return set()
         saved = dict(pairs)
     found, ended = group(number)
+    if name in own:
+        if number not in found:
+            raise OSError(f"ps left out {number}")
     # One process still there shows that the group is the same one. Linux can report
-    # a start time a second out. A child that ended isn't gone until the keeper waits
-    # for it, so meanwhile its number can't be used again.
-    if not any(abs(found.get(pid, 0) - began) <= 2 for pid, began in saved.items()):
+    # a start time a second out.
+    elif not any(abs(found.get(pid, 0) - began) <= 2 for pid, began in saved.items()):
         return set()
     if name in known:
         known[name] = (number, found)
@@ -145,10 +150,11 @@ def running(name):
 
 
 def remember(name, number):
-    """Note a new group, or what's in it now."""
+    """Note one of our own groups, or what's in it now."""
+    if name not in known:
+        known[name] = (number, {})
+        own.add(name)
     try:
-        if name not in known:
-            known[name] = (number, group(number)[0])
         running(name)
     except OSError as exc:
         say(name, "can't be checked:", exc)
@@ -166,21 +172,31 @@ def remember(name, number):
 
 def end(name):
     """Stop a watcher and its children. False if some won't stop, or can't be checked."""
+
+    def alive():
+        try:
+            return running(name)
+        except OSError:
+            if name in own:
+                return True  # Without ps, still safe to signal.
+            raise
+
     try:
         if name not in known and record(name).exists():
             number, pairs = json.loads(record(name).read_text())
             known[name] = (number, dict(pairs))
         for sign in (signal.SIGTERM, signal.SIGKILL):
-            if not running(name):
+            if not alive():
                 break
             try:
                 os.killpg(known[name][0], sign)
             except (ProcessLookupError, PermissionError):
                 pass  # It just ended.
-            wait_until(lambda: not running(name), 5)
-        if running(name):
+            wait_until(lambda: not alive(), 5)
+        if alive():
             return False
         known.pop(name, None)
+        own.discard(name)
         record(name).unlink(missing_ok=True)
         return True
     except (OSError, ValueError) as exc:
@@ -263,6 +279,8 @@ class Keeper:
                 if self.finish(name, process):
                     del self.children[name]
                     self.failures.pop(name, None)
+        for name in recorded() - set(self.children) - set(wanted):
+            end(name)  # left by a keeper that was killed
         if sid and not pending:  # Watchers stop by themselves for a pending shift.
             for name, command in wanted.items():
                 try:
@@ -272,12 +290,15 @@ class Keeper:
 
     def finish(self, name, process):
         """End what's left of a watcher, then collect it, which frees its number."""
-        if not end(name):
-            say(name, "won't stop, so not starting another")
-            return False
-        if process:
-            process.wait(5)
-        return True
+        try:
+            if end(name):
+                if process:
+                    process.wait(5)
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+        say(name, "won't stop, so not starting another")
+        return False
 
     def watch(self, name, command, sid):
         now = time.monotonic()
@@ -324,11 +345,12 @@ class Keeper:
                 return
         self.children[name][0] = process
         # It waits to be recorded before it runs the command. If the keeper is killed
-        # first, it reads nothing and exits.
+        # first, or ps fails, it reads nothing and exits.
         with process.stdin as gate:
             remember(name, process.pid)
-            gate.write(b"\n")
-        say(name, "started, pid", process.pid)
+            if known[name][1]:
+                gate.write(b"\n")
+                say(name, "started, pid", process.pid)
 
     def failed(self, name, sid, age):
         self.failures[name] = self.failures.get(name, 0) + 1 if age < settle else 0
@@ -374,7 +396,6 @@ def keep():
         keeper = Keeper()
         try:
             remember("keeper", os.getpid())  # so that watchers-stop can find it
-            stop_watchers()  # left by a keeper that was killed
             while not stopping:
                 keeper.check()
                 remember("keeper", os.getpid())
@@ -388,10 +409,13 @@ def keep():
             say("keeper stopped")
 
 
+def recorded():
+    return {path.stem for path in fleet.state.glob("watch-*.pid")}
+
+
 def stop_watchers():
     """Returns those that won't stop."""
-    names = {path.stem for path in fleet.state.glob("watch-*.pid")}
-    names |= {name for name in known if name.startswith("watch-")}
+    names = recorded() | {name for name in known if name.startswith("watch-")}
     return [name.removeprefix("watch-") for name in sorted(names) if not end(name)]
 
 

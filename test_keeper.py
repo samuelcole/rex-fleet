@@ -217,6 +217,62 @@ class KeeperTests(unittest.TestCase):
         self.assertEqual(self.run_main("watchers-stop"), 0)
         self.assertEqual(other.wait(5), -signal.SIGTERM)
 
+    def ps(self, mode):
+        """Make the keeper's ps fail, answer late or move every start time."""
+        (self.home / "mode").write_text(mode)
+
+    def fake_ps(self):
+        tool = self.home / "ps"
+        tool.write_text(f"""#!/bin/sh
+case $(cat {self.home}/mode) in
+  fail) exit 1;;
+  late) sleep 2;;
+  moved) export TZ=UTC-1;;
+esac
+exec /bin/ps "$@"
+""")
+        tool.chmod(0o755)
+        os.environ["PATH"] = f"{self.home}:{os.environ['PATH']}"
+
+    def test_trouble_with_ps_makes_no_second_copy(self):
+        self.fake_ps()
+        self.ps("fail")
+        process = self.spawn()
+        time.sleep(1.5)
+        self.assertEqual(self.started(), [])
+        self.ps("")
+        self.until(lambda: len(self.started()) == 1)
+        for count, mode in enumerate(("fail", "moved"), 2):
+            self.ps(mode)
+            with self.db:
+                self.db.execute(
+                    "UPDATE workers SET sid=? WHERE manager IS NULL", ("pi_" + mode,)
+                )
+            time.sleep(1)
+            self.ps("" if mode == "fail" else mode)
+            self.until(lambda count=count: len(self.started()) == count)
+            self.assertIsNone(process.poll())
+            self.assertFalse(self.alive(self.started()[-2][0]))
+            self.assertEqual(self.started()[-1][1], "pi_" + mode)
+        # Its own children can be stopped without ps.
+        self.ps("fail")
+        process.terminate()
+        self.assertEqual(process.wait(20), 0)
+        self.assertFalse(self.alive(self.started()[-1][0]))
+        self.ps("")
+
+    def test_a_watcher_runs_only_once_recorded(self):
+        self.fake_ps()
+        self.ps("late")
+        process = self.spawn()
+        find = ["pgrep", "-f", str(self.runs)]
+        self.until(lambda: subprocess.run(find, check=False).returncode == 0)
+        process.kill()
+        process.wait()
+        self.until(lambda: subprocess.run(find, check=False).returncode == 1)
+        self.assertEqual(self.started(), [])
+        self.ps("")
+
     def test_only_a_missing_tab_counts_as_closed(self):
         rex = self.home / "rex"
         path = f"{self.home}:{os.environ['PATH']}"
