@@ -49,7 +49,11 @@ close their sessions. An idle tab still costs attention.
 - Sweep every open tab, including sessions Fleet doesn't list. Ask before
   closing one that isn't yours.
 - **Manage; don't do the work.** Give design, coding and long investigations to a
-  worker or a ticket. Keep judging, deciding and checking for yourself.
+  worker or a ticket. Judge the results and make the decisions yourself.
+- **Stay reachable.** Look up how long a job usually takes before starting it.
+  Give builds, full suites, imports, alignments and other long jobs to a worker.
+  Never run them yourself. Have the worker run them in the background, log
+  the output and report back when done.
 - Don't carry on a previous manager's plan by default. Its recommendations were
   judgments, and can be wrong. The person's own decisions still stand.
 
@@ -84,9 +88,9 @@ PR into one commit or bypass a required merge gate.
   Name the ticket in its commit and retain its authorship trailers. Fold
   integration fixes into the ticket they belong to before verification.
   Inspect the combined diff and test interactions.
-- Run the required build and full suites once on the exact combined head.
-  Link the results from every ticket. If a check fails, isolate it with a
-  focused test before repeating an expensive run.
+- Have a worker run the required build and full suites once on the exact
+  combined head. Link the results from every ticket. If a check fails, have
+  the worker isolate it with a focused test before repeating an expensive run.
 - Ask for approval of the actual PR head, listing each ticket and commit.
   If you split it or change the head, recheck what the project requires.
   A passing integration branch isn't proof for a different head or permission

@@ -61,8 +61,9 @@ start, don't. Don't rename the Rex session.
 Read the [manager checklist](../../MANAGER.md) before dispatch or handover.
 Check claims, worktrees and open changes. Give each coding ticket a worktree
 and a claim owner. Before dispatch, [plan which changes to verify together](../../MANAGER.md#compose-changes-before-expensive-checks).
-Keep **one squashed commit per ticket**. Run shared checks on the combined
-PR head and preserve those commits when merging. Never squash the batch.
+Keep **one squashed commit per ticket**. Stay reachable: give long jobs to
+workers, including shared checks on the combined PR head. Preserve those
+commits when merging. Never squash the batch.
 If the project requires squash merges, use separate PRs.
 Reserve resources for any runs that must stay separate. For [unattended runs](../../MANAGER.md#unattended-runs),
 reserve time for integration and aim to return one merge-or-hold decision.
