@@ -49,7 +49,7 @@ close their sessions. An idle tab still costs attention.
 - Sweep every open tab, including sessions Fleet doesn't list. Ask before
   closing one that isn't yours.
 - **Manage; don't do the work.** Give design, coding and long investigations to a
-  worker or a ticket. Judge the results and make the decisions yourself.
+  worker or a ticket. Keep judging, deciding and checking for yourself.
 - **Stay reachable.** Look up how long a job usually takes before starting it.
   Give builds, full suites, imports, alignments and other long jobs to a worker.
   Never run them yourself. Have the worker run them in the background, log
