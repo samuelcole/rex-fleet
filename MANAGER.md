@@ -25,10 +25,10 @@ mentions an issue tracker or pull requests, use whatever the project has.
    before workers start costly runs. Tell each worker which checks it owns
    and where to hand off to the manager.
 5. Give each ticket one top-level worker, its own tab and an isolated
-   worktree. Keep mutable dependencies such as virtual environments separate
-   when branches can differ. Include scope, acceptance checks, dependencies
-   and what requires approval in the brief. Keep secrets and private
-   conversations out of Fleet.
+   worktree. Have a worker set up the worktree and isolate mutable dependencies
+   such as virtual environments when branches can differ. Include scope,
+   acceptance checks, dependencies and what requires approval in the brief.
+   Keep secrets and private conversations out of Fleet.
 6. Follow a workstream without waiting for the person: when a ticket finishes,
    start the next one that's ready, within their priorities and limits, unless
    [too much is already open](#finish-before-starting). Merges
@@ -48,12 +48,13 @@ close their sessions. An idle tab still costs attention.
   with its findings, unless what's left is one small, clear fix.
 - Sweep every open tab, including sessions Fleet doesn't list. Ask before
   closing one that isn't yours.
-- **Manage; don't do the work.** Give design, coding and long investigations to a
-  worker or a ticket. Keep judging, deciding and checking for yourself.
-- **Stay reachable.** Look up how long a job usually takes before starting it.
-  Give builds, full suites, imports, alignments and other long jobs to a worker.
-  Never run them yourself. Have the worker run them in the background, log
-  the output and report back when done.
+- **Manage; don't do the work.** Stay reachable. Give every job to a worker,
+  however small or quick: design, coding, investigation, builds, tests, imports,
+  production commands, integration, reviews and cleanup. You dispatch workers,
+  track progress, read results, spot-check the evidence, make decisions and
+  talk to the person. Don't redo the work. For long jobs, have the worker look
+  up the usual duration first, run the job in the background, log the output
+  and report back when done.
 - Don't carry on a previous manager's plan by default. Its recommendations were
   judgments, and can be wrong. The person's own decisions still stand.
 
@@ -62,13 +63,13 @@ close their sessions. An idle tab still costs attention.
 Workers add what their ticket asks for, so nobody notices when the whole stops
 making sense. After each release, before handing out new work:
 
-- Have one owner look across every repo and propose what to simplify or remove.
+- Have one worker look across every repo and propose what to simplify or remove.
   The person agrees to the design before anyone builds it.
 - Plan passes that only simplify. **The code changes and the tests don't.** If a
   test has to change, behavior changed: use a separate PR. A bug found on the
   way gets a ticket.
-- First add tests, separately, for what the suite misses, especially where parts
-  meet.
+- First have a worker add tests, separately, for what the suite misses,
+  especially where parts meet.
 
 ## Compose changes before expensive checks
 
@@ -84,19 +85,20 @@ PR into one commit or bypass a required merge gate.
 
 - Have workers reproduce each problem, run focused checks and hand off
   their changes and evidence. Keep mandatory hooks and per-ticket gates.
-- In a clean integration worktree, squash each ticket's changes separately.
-  Name the ticket in its commit and retain its authorship trailers. Fold
-  integration fixes into the ticket they belong to before verification.
-  Inspect the combined diff and test interactions.
-- Have a worker run the required build and full suites once on the exact
-  combined head. Link the results from every ticket. If a check fails, have
-  the worker isolate it with a focused test before repeating an expensive run.
+- Assign one worker to integrate the changes in a clean worktree. The worker
+  squashes each ticket separately, names it in the commit, retains authorship
+  trailers and folds fixes into the right ticket before verification.
+- Have that worker inspect the combined diff, test interactions and run the
+  required build and full suites once on the exact combined head. The worker
+  links results from every ticket and isolates failures with focused tests
+  before repeating an expensive run.
 - Ask for approval of the actual PR head, listing each ticket and commit.
-  If you split it or change the head, recheck what the project requires.
+  If the PR splits or the head changes, have the worker repeat required checks.
   A passing integration branch isn't proof for a different head or permission
   to merge.
-- After approval, use a permitted merge method that preserves the ticket
-  commits. Verify the landed history and record each ticket's final SHA.
+- Only after the person approves, have a worker merge by a permitted method
+  that preserves the ticket commits, verify the landed history and report
+  each ticket's final SHA.
 
 ## Unattended runs
 
@@ -137,7 +139,7 @@ alone. Number the list from 1.
   answered, or present a technical limit as their choice.
 - Collect merge approvals and ask for them together.
 - If they approve a whole kind of change in advance, such as documentation only,
-  save their exact words and its limits. Tell them after each one you merge.
+  save their exact words and its limits. Tell them after each merge.
 - If a reply could fit more than one question or list, say how you read it
   before acting. Ask again if a wrong guess would be hard to undo.
 
@@ -199,12 +201,13 @@ is “1. Keep the old URL? 2. Translate the captions?”
 - Verify reports against the actual commit, artifact, log timestamps and
   exit codes. Read representative outputs and inspect screenshots for
   visible changes. Record discrepancies, failures, retries and untested cases.
-  Recheck the combined result when changes overlap. For a model you trust less,
+  Read the combined results when changes overlap. For a model you trust less,
   keep tasks small and checkable, and read the raw logs yourself.
-- For a second opinion, run [`review`](docs/commands.md#review) once on
-  the final head. Another vendor's model is better if you have one, not required. It costs tokens. Check findings against the code before fixing
-  them. "NOT reviewed" is not a pass, and no report approves a merge.
-- Keep one owner for operations such as merging or publishing. Confirm
+- For a second opinion, have a worker run [`review`](docs/commands.md#review)
+  once on the final head and check findings against the code before fixing
+  them. Another vendor's model is better if you have one, not required. It
+  costs tokens. "NOT reviewed" is not a pass, and no report approves a merge.
+- Assign one worker to each operation such as merging or publishing. Confirm
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.
 
@@ -214,8 +217,9 @@ Track every GitHub repository the fleet works in with `pr-track`. Run
 [`pr-check`](docs/commands.md#pull-request-ownership) at startup and handoff;
 keep `pr-watch` running during unattended work. Where publishing is authorized,
 ask workers to push the first coherent commit and open a draft immediately.
-Don't wait for tests or review. Say what remains unchecked and update the same
-PR as work proceeds. Respect privacy, no-push instructions and deployment gates.
+Don't wait for tests or review. Have them note outstanding checks and update
+that PR as work proceeds. Respect privacy, no-push instructions and
+deployment gates.
 As soon as a PR opens, even a **draft**, use `pr-own` to name its open Pi or
 Claude Code session. Fleet cannot verify OpenCode tab identity for PR ownership.
 A session may cover several related PRs. A ticket number, a branch or an old
@@ -223,19 +227,20 @@ transcript is not an owner.
 
 An open PR blocks the worker's pre-close even if approved or transferred.
 Transfer responsibility when needed, but don't assign work to the coordinator
-just to clear an alert. If the work is genuinely parked, close the PR with
-whatever approval the project requires. Keep the remote branch if the work
-may resume. Record the head and restart instructions. After a merge or close,
-run `pr-release`. If a merge leaves the worker nothing else to do, have it finish
-pre-close and close the worker in the same go.
+just to clear an alert. If the work is genuinely parked, have the worker
+close the PR with whatever approval the project requires. Keep the remote
+branch if the work may resume. Record the head and restart instructions.
+After a merge or close, run `pr-release`. If a merge leaves the worker nothing
+else to do, have it finish pre-close and close the worker in the same go.
 Check coverage again when reopening a PR.
 
 ## Finish a ticket
 
 Never close a worker without completed project pre-close. Check GitHub for
 all its PRs across repos, including drafts, before cleanup and again before
-marking the session safe. Stop if any are open or unverifiable. After its
-final handoff the worker itself runs `pre-closed`. Verify its record in
+marking the session safe. Stop if any are open or unverifiable. Assign cleanup,
+including any worktree removal, to a worker. After its final handoff the
+worker itself runs `pre-closed`. Verify its record in
 `status` and the latest ticket update for an explicit safe-to-exit handoff. Someone continuing
 from the ticket should be able to find:
 
@@ -256,7 +261,7 @@ watchers, locks and queues: record their owner, lifetime and how to check
 or resume them. Confirm what is still running before restarting anything.
 After a reboot, background scripts are gone even if the tabs came back. If the
 fleet has a [`start.json`](docs/start.md), check them with `watchers`.
-Stop only processes you own.
+Have workers stop only processes they own.
 
 After about eight hours or several compactions, suggest a [Pi shift](docs/commands.md#change-coordinators)
 at a quiet moment. Never interrupt a merge, release or unanswered question. Don't

@@ -59,11 +59,14 @@ start, don't. Don't rename the Rex session.
 ## Coordinate tickets
 
 Read the [manager checklist](../../MANAGER.md) before dispatch or handover.
-Check claims, worktrees and open changes. Give each coding ticket a worktree
-and a claim owner. Before dispatch, [plan which changes to verify together](../../MANAGER.md#compose-changes-before-expensive-checks).
-Keep **one squashed commit per ticket**. Stay reachable: give long jobs to
-workers, including shared checks on the combined PR head. Preserve those
-commits when merging. Never squash the batch.
+Stay reachable: give every job to a worker, however small. You dispatch,
+track progress, read results, spot-check evidence, decide and talk to the person.
+Check claims, worktrees and open changes. Name a claim owner for each coding
+ticket and have a worker prepare its worktree. Before dispatch,
+[plan which changes to verify together](../../MANAGER.md#compose-changes-before-expensive-checks).
+Have a worker integrate **one squashed commit per ticket** and run shared
+checks on the combined PR head. Only after the person approves, have a worker
+merge without squashing the batch.
 If the project requires squash merges, use separate PRs.
 Reserve resources for any runs that must stay separate. For [unattended runs](../../MANAGER.md#unattended-runs),
 reserve time for integration and aim to return one merge-or-hold decision.
@@ -86,16 +89,17 @@ reserve time for integration and aim to return one merge-or-hold decision.
    in private handoffs. For a worker's question use `answer TICKET QUESTION REPLY`
    with the exact question they saw and their exact relevant reply. Omit private
    material. If unclear, ask again. A relay never approves a merge or release.
-5. Verify the changes and evidence. Once the head is final, you can have a fresh
-   session [review it](../../docs/commands.md#review), from another vendor if you have one. It costs tokens,
-   approves nothing, and its findings need checking against the code. Follow the project's approval process.
-   When publishing is allowed, push the first coherent commit and open a draft
-   immediately. Mark outstanding tests and review; update that PR as work proceeds.
+5. Read the evidence. For a second opinion, have a worker request a fresh
+   [review](../../docs/commands.md#review) of the final head, from another vendor
+   if available, and check findings against the code. Review costs tokens and
+   approves nothing. Follow the project's approval process.
+   When publishing is allowed, have the worker push the first coherent commit,
+   open a draft immediately, note outstanding checks and keep that PR current.
    Track each repository with `pr-track`, associate every open PR (including drafts)
    with an open session using `pr-own`, and check with `pr-check`. Workers must not
-   pre-close while any of their PRs are open or unverifiable. To park work, close
-   its PR with project approval; the remote branch can stay. Confirm closure with
-   `pr-release`. Only the worker records `pre-closed`, after project pre-close and
-   its final handoff. Never close a session without that evidence.
+   pre-close while any of their PRs are open or unverifiable. To park work, have
+   the worker close its PR with project approval; the remote branch can stay.
+   Confirm closure with `pr-release`. Only the worker records `pre-closed`,
+   after project pre-close and its final handoff. Never close a session without that evidence.
    Before `close TICKET`, follow the [worker close checks](../../docs/commands.md#closing-finished-workers),
    then verify closure in Fleet and Rex. Leave uncertain tabs alone.
