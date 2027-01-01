@@ -172,13 +172,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.minutes <= 2160:
         parser.error("use 1 to 2160 minutes")
-    fleet.me = os.getenv("REX_FLEET_PI_SESSION")
-    fleet.fleet_name = os.getenv("REX_FLEET")
-    if not fleet.me or not fleet.is_pi(fleet.me) or not fleet.fleet_name:
-        parser.error("run from the current Pi coordinator")
-    fleet.state = fleet.registry(
-        fleet.fleet_name, Path.home() / ".local/share/rex-fleet"
-    )
+    if not sweep.identify():
+        parser.error("run from the current Pi or Claude Code coordinator")
     uri = (fleet.state / "fleet.sqlite3").as_uri() + (
         "?mode=rw" if args.send else "?mode=ro"
     )

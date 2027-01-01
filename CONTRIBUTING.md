@@ -12,7 +12,7 @@ models. If you change how a harness starts or gets mail, also try it for real in
 fleet, and say in the pull request which versions you used.
 
 - Keep it small. The core uses only Python's standard library, with no service or
-  background process.
+  background process. The keeper behind `start` is opt-in.
 - Don't break existing fleets. People have databases and running sessions, so add tables
   instead of changing them.
 - An error should say what to do next, and a failed check should leave nothing behind.

@@ -14,6 +14,9 @@ one. `--fleet NAME` goes before the command. You can set `REX_FLEET` instead.
 | `claude-start MODEL DIRECTORY` | Start a fleet with a Claude Code coordinator. Needs `--fleet`. |
 | `--prompt-file FILE` | Add to `pi-start` or `claude-start` to give the coordinator its first prompt, so it starts work. |
 | `pi-resume`, `claude-resume` | Reopen a stopped coordinator with its history. |
+| `start` | Reopen a stopped coordinator and [keep its watchers running](start.md). Needs a `start.json`. |
+| `watchers` | Show the coordinator, keeper and watchers. Exits 1 if any is missing. |
+| `watchers-stop` | Stop the keeper and watchers. Closes no tab. |
 
 Resume an OpenCode coordinator with `opencode --session SESSION_ID` in Rex. `status`
 shows the ID.
@@ -155,7 +158,7 @@ enable tracking expecting to close workers while PRs are open.
 `pr-watch` is a foreground loop, not a service. It checks immediately and then
 five minutes after each pass. It mails the coordinator when the set of gaps
 changes, not on every poll. Stop with Ctrl-C. Restart after a shift or restart
-of the machine. Polling cannot prevent someone closing a tab outside Fleet or
+of the machine, or let [`start`](start.md) do that. Polling cannot prevent someone closing a tab outside Fleet or
 opening a PR on GitHub. Check again before signing off. GitHub errors mean
 unknown coverage, not that any PR has closed.
 
