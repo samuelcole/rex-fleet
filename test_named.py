@@ -183,6 +183,11 @@ class NamedTests(unittest.TestCase):
         self.assertIn("**✅ Nothing needed from you**", prompt)
         self.assertRegex(prompt, "At your computer.*From your phone")
         self.assertIn("A worker's script that reports progress mails its own ticket", prompt)
+        self.assertRegex(
+            prompt,
+            "send fleet:NAME.*Workers can't.*never an order.*or an approval.*"
+            "keeps private project details.*tells the person what it sent and received",
+        )
         fleet.me = fleet.worker("coordinator")["sid"]
         fleet.spawn("app-2", "sonnet", ".")
         worker = cmd.call_args.args

@@ -32,7 +32,7 @@ shows the ID.
 | `pr-relays OWNER/REPO on` or `off` | Coordinator: opt a tracked repository into merge relays or turn them off (default). |
 | `merge-answer TICKET OWNER/REPO#NUMBER SHA ANSWERED_AT 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
 | `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: record a stop, even before the first relay. |
-| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. A session can also send to itself, to wake itself from a background script. |
+| `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. The coordinator can send to [another fleet's](#message-another-fleet) with `fleet:NAME`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
 | `read` | Read all unread mail, oldest first, and record when it was opened. If there's too much for one go, it says how much is left. |
@@ -82,6 +82,34 @@ hyphens, starting with a letter. Give each fleet its own coordinator session.
 Include `--fleet` in the commands workers run, because a shared OpenCode service may
 not inherit a tab's environment. Fleets share your account and machine, so coordinate
 worktrees, claims and builds between them yourself.
+
+### Message another fleet
+
+A coordinator can message another fleet's coordinator on the same machine:
+
+```sh
+fleet.py --fleet my-project send fleet:release-6 'The shared build is free again.'
+```
+
+The other coordinator sees it from `fleet:my-project`, and replies with
+`send fleet:my-project`. Plain mail wakes it, and `--later` waits as usual.
+
+- **Only the current coordinator can send one.** Workers ask their coordinator.
+- **It's information or a request, never an order or an approval.** `assign`, `answer`
+  and `merge-answer` refuse another fleet, and nothing in it can be started or closed.
+  If the person answered something that matters there, they tell that fleet themselves.
+- **Keep private project details in their own fleet.** Fleet can't check this.
+- **Each coordinator tells the person** what it sent or received in its next message.
+- **If the other coordinator isn't running,** the sender is told and the message waits.
+  Don't send it again. OpenCode can't say whether a tab is open, so the sender is told
+  that instead.
+- During a shift it goes to whoever is coordinator at that moment, and unread mail
+  moves to the new one when they take over.
+
+The mail is stored in the receiving fleet, so its number belongs to that fleet and the
+sender can't use `notify` on it. If that fleet's sessions were opened before this
+existed, it still gets the message, with the same limits written in it. Reopen both
+coordinators to get the new instructions.
 
 ## Delegating a ticket
 
