@@ -949,10 +949,12 @@ def manage_locked(action, name, ref):
             raise SystemExit("Use /model in the native Claude Code tab")
         if not row["block"]:
             raise SystemExit("Already detached")
+        from claude_bridge import listed
+
         matches = [
             item
-            for item in cmd("claude", "agents", "--json")
-            if item.get("sessionId") == sid[7:]
+            for item in listed(cmd)
+            if isinstance(item, dict) and item.get("sessionId") == sid[7:]
         ]
         if len(matches) != 1 or matches[0].get("status") != "idle":
             raise SystemExit("Cannot confirm an idle Claude Code session")

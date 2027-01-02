@@ -312,7 +312,7 @@ class Workers(unittest.TestCase):
         for bad in (": x", "**x**", "[a](b)", "`x`", "<b>", "# x"):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 self.wait("app-1", bad)
-        for given, shown in (("you: a", "**You:** app-1 (a)"), ("YOU:", "**You:** app-1\n"), ("young", "**young:**")):
+        for given, shown in (("you: a", "**You:** app-1 (a)"), ("You:b", "**You:** app-1 (b)"), ("YOU:", "**You:** app-1\n"), ("young", "**young:**")):
             self.wait("app-1", given)
             self.assertIn(shown, self.show())
 

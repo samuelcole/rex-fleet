@@ -121,6 +121,43 @@ class Mixed(unittest.TestCase):
                 self.cmd.side_effect = [[{"pid": 12, "status": "idle", **item}]]
                 fleet.native_status(sid)
 
+    def test_no_second_tab_while_a_session_is_unidentified(self):
+        sid = self.spawn()
+        other = {"sessionId": "other", "status": "idle"}
+        for item in ({}, {"sessionId": None}, "text"):
+            self.cmd.reset_mock()
+            self.cmd.side_effect = [[other, item]]
+            with self.subTest(item=item), self.assertRaisesRegex(SystemExit, "No tab"):
+                fleet.attach("app-1")
+            self.cmd.assert_called_once()  # Only the list: no window was opened.
+        self.assertEqual(fleet.worker("app-1")["block"], "block:w")
+        self.cmd.side_effect = [[other], {"block_ids": ["block:again"]}]
+        fleet.attach("app-1")
+        self.assertEqual(fleet.worker("app-1")["sid"], sid)
+        self.assertEqual(fleet.worker("app-1")["block"], "block:again")
+
+    def test_close_reads_any_claude_list(self):
+        sid = self.spawn()
+        with self.db:
+            self.db.execute("INSERT INTO preclosed VALUES(?,'block:w')", (sid,))
+        with patch.object(fleet.subprocess, "run") as run:
+            for reply, error in (
+                (None, ValueError),
+                ({"data": None}, ValueError),
+                ([None, {}], SystemExit),
+            ):
+                self.cmd.side_effect = [reply]
+                with self.subTest(reply=reply), self.assertRaises(error):
+                    fleet.manage("close", "app-1")
+                run.assert_not_called()
+                self.assertTrue(self.db.execute("SELECT 1 FROM preclosed").fetchone())
+            # An unidentified session elsewhere doesn't stop a confirmed close.
+            mine = {"sessionId": sid[7:], "status": "idle", "pid": 7}
+            self.cmd.side_effect = [[None, {}, mine], {"child": {"pid": 7}}]
+            fleet.manage("close", "app-1")
+            run.assert_called_once()
+        self.assertIsNone(fleet.worker("app-1")["block"])
+
     def test_probe_failures_are_unknown_at_either_step(self):
         sid = self.spawn()
         session = {"sessionId": sid[7:], "pid": 12, "status": "idle"}

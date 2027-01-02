@@ -159,6 +159,9 @@ Limits:
   with the process named. macOS hides the details of its own programs, so Fleet misses a
   job made only of those, such as a `/bin/bash` script that only runs `sleep`. Record
   these with `--computing`.
+- **Leftovers shown as Computing:** Fleet looks only for TCP ports, so a server that
+  listens only on a Unix socket looks like a job. So can a helper, such as an MCP
+  server, left behind when its harness was killed. Check the named process.
 - **Subagents:** a worker waiting for its own subagent shows as Computing.
 - **Pi prompts:** Fleet can't see a dialog in a Pi tab, so that worker shows as busy.
 - **OpenCode:** background jobs aren't checked.

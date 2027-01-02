@@ -327,7 +327,8 @@ def line(fleet, emoji=None, short=None):
 
 def wait(fleet, name, reason=None, computing=False):
     reason = re.sub(r"\s*:$", "", (reason or "").strip())
-    reason = re.sub(r"^you(?=:|$)", "You", reason, flags=re.IGNORECASE)
+    reason = re.sub(r"^you$", "You", reason, flags=re.IGNORECASE)
+    reason = re.sub(r"^you:\s*", "You: ", reason, flags=re.IGNORECASE)
     if len(reason) > 80 or not reason.isprintable():
         raise SystemExit("Use a reason of up to 80 characters on one line")
     if re.search(r"[*`\[\]<>\\]|^[:#]", reason):
