@@ -148,14 +148,19 @@ def hook(state, sid, event):
         signal_hook(address, b"quit")
 
 
-def active(cmd):
-    """Listed sessions and their states. A None key means some had no usable ID,
-    so a session missing from the result may still be running."""
+def listed(cmd):
+    """Claude Code's own list of its sessions, which can hold unusable entries."""
     sessions = cmd("claude", "agents", "--json")
     if not isinstance(sessions, list):
         raise ValueError("Claude Code didn't list its sessions; try again")
+    return sessions
+
+
+def active(cmd):
+    """Listed sessions and their states. A None key means some had no usable ID,
+    so a session missing from the result may still be running."""
     found = {}
-    for item in sessions:
+    for item in listed(cmd):
         sid = item.get("sessionId") if isinstance(item, dict) else None
         state = item.get("status") if isinstance(item, dict) else None
         key = "claude_" + sid if isinstance(sid, str) and sid else None
@@ -173,8 +178,14 @@ def has_history(sid):
 
 def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
     sid = info["sid"]
-    if sid in active(cmd):
+    running = active(cmd)
+    if sid in running:
         raise SystemExit("Claude Code session already running")
+    if None in running:
+        raise SystemExit(
+            "Claude Code lists a session without its ID, so this one may already be "
+            "running. No tab was opened. Check `claude agents --json`, then try again"
+        )
     cli = Path(__file__).with_name("fleet.py")
     command = shlex.join(
         [sys.executable, str(Path(__file__).resolve()), str(state), sid]
