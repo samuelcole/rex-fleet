@@ -49,6 +49,14 @@ def claude_call(reply, number):
     return {"type": "assistant", "message": {"id": reply, "role": "assistant", "content": content}}
 
 
+def claude_end():
+    return {"type": "assistant", "message": {"id": "end", "role": "assistant",
+            "content": [{"type": "text"}], "stop_reason": "end_turn"}}
+
+
+turn_ended = {"type": "system", "subtype": "turn_duration"}
+
+
 def claude_result(number):
     content = [{"type": "tool_result", "tool_use_id": number}]
     return {"type": "user", "message": {"role": "user", "content": content}}
@@ -196,9 +204,12 @@ class Workers(unittest.TestCase):
         for code, error, gone in ((3, "block not found", True), (1, "no server", False), (0, "", False)):
             done = subprocess.CompletedProcess([], code, "", error)
             with patch("workers.subprocess.run", return_value=done):
-                self.assertIs(tab_gone("b"), gone)
-        with patch("workers.subprocess.run", side_effect=FileNotFoundError):
-            self.assertFalse(tab_gone("b"))
+                self.assertIs(tab_gone("b", {}), gone)
+        shared = {}
+        with patch("workers.subprocess.run", side_effect=subprocess.TimeoutExpired("rex", 1)) as run:
+            self.assertFalse(tab_gone("b", shared))
+            self.assertFalse(tab_gone("c", shared))
+        run.assert_called_once()  # One hang, not one for each worker.
 
     def test_reasons_group_with_the_person_first(self):
         for n, reason in enumerate(("app-9", "You: the sidebar", "app-9", "You"), 1):
@@ -227,6 +238,83 @@ class Workers(unittest.TestCase):
         with self.db:  # Closed and opened again in another tab.
             self.db.execute("UPDATE workers SET block='new' WHERE name='app-1'")
         self.assertIn("**Blocked 0**", self.show())
+
+    def mail(self, sid, later=None, opened=None, age=0):
+        with self.db:
+            number = self.db.execute(
+                "INSERT INTO messages(sender,recipient,body,created,opened) "
+                "VALUES(?,?,'x',datetime('now',?),?)", (boss, sid, f"-{age} seconds", opened),
+            ).lastrowid
+            if later is not None:
+                self.db.execute("INSERT INTO later VALUES(?,?)", (number, time.time() + later))
+        return number
+
+    def test_mail_since_the_reason_makes_it_lapse(self):
+        self.add("app-1", claude[1], log=[claude_end(), turn_ended])
+        self.cmd.return_value = [{"sessionId": claude[1][7:], "status": "idle"}]
+        self.mail(claude[1], opened="then")
+        self.wait("app-1", "You")
+        self.assertIn("**You:** app-1", self.show())
+        number = self.mail(claude[1], later=300)  # Held, so it hasn't arrived.
+        self.assertIn("**You:** app-1", self.show())
+        with self.db:
+            self.db.execute("UPDATE messages SET opened='now' WHERE id=?", (number,))
+        self.assertIn("**Idle 1:** app-1 (no reason recorded)", self.show())
+        self.wait("app-1", "You")
+        number = self.mail(claude[1])
+        self.assertIn("**Thinking 1:** app-1 (mail on its way)", self.show())
+        with self.db:
+            self.db.execute("UPDATE messages SET created='2020-01-01' WHERE id=?", (number,))
+        self.assertIn("**Idle 1:** app-1 (unread mail)", self.show())
+
+    def test_claude_prompt_during_a_turn(self):
+        self.add("app-1", claude[1])
+        self.cmd.return_value = [{"sessionId": claude[1][7:], "status": "idle"}]
+        self.wait("app-1", "You")
+        queued = {
+            "type": "attachment", "attachment": {"type": "queued_command"},
+            "timestamp": stamp(time.time() + 60),
+        }
+        self.log(claude[1], [claude_call("m", "a"), claude_result("a"), queued, claude_end(), turn_ended])
+        self.assertIn("**Idle 1:** app-1 (no reason recorded)", self.show())
+
+    def test_claude_busy_after_its_turn(self):
+        self.cmd.return_value = [{"sessionId": claude[1][7:], "status": "busy"}]
+        for log in ([claude_end(), turn_ended], [claude_end()], [claude_call("m", "a"), turn_ended]):
+            with self.subTest(log=log), self.db:
+                self.db.execute("DELETE FROM workers WHERE name='app-1'")
+            self.add("app-1", claude[1], log=log)
+            self.jobs.return_value = {claude[1]: (True, "make")}
+            self.assertIn("**Computing 1:** app-1 (make)", self.show())
+            self.jobs.return_value = {claude[1]: (False, "vite")}
+            self.assertIn("**Idle 1:** app-1 (vite still running)", self.show())
+            self.wait("app-1", "You: pick a colour")
+            self.assertIn("**You:** app-1 (pick a colour)", self.show())
+            self.wait("app-1")
+            self.jobs.return_value = {}
+            self.assertIn("**Thinking 1:** app-1\n", self.show())
+        self.log(claude[1], [claude_end(), turn_ended, claude_call("n", "b")])
+        self.jobs.return_value = {claude[1]: (False, "vite")}
+        self.assertIn("**Computing 1:** app-1\n", self.show())
+
+    def test_a_failed_list_is_not_repeated(self):
+        for n in range(1, 4):
+            self.add(f"app-{n}", claude[n])
+            self.add(f"web-{n}", f"ses_{n}")
+        self.gone.return_value = False
+        self.cmd.side_effect = subprocess.TimeoutExpired("claude", 20)
+        self.api.side_effect = subprocess.TimeoutExpired("opencode", 20)
+        self.assertIn("**Unknown 6:**", self.show())
+        self.assertEqual((self.cmd.call_count, self.api.call_count), (1, 1))
+
+    def test_reasons_stay_plain(self):
+        self.add("app-1", pi[1])
+        for bad in (": x", "**x**", "[a](b)", "`x`", "<b>", "# x"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.wait("app-1", bad)
+        for given, shown in (("you: a", "**You:** app-1 (a)"), ("YOU:", "**You:** app-1\n"), ("young", "**young:**")):
+            self.wait("app-1", given)
+            self.assertIn(shown, self.show())
 
     def test_finishing_the_turn_keeps_the_reason(self):
         self.add("app-1", pi[1], log=[prompt(time.time() - 60)])
@@ -311,9 +399,10 @@ class Jobs(unittest.TestCase):
             (10, 5, "mcp-server", pi[0]),  # Its leader, itself, still runs under the harness.
             (21, 1, "bash /x/build.sh --token=secret", pi[1]),
             (31, 1, "node /x/vite", pi[2]),
+            (35, 1, "python3 /x/claude_bridge.py /state", pi[5]),  # Fleet's own hook.
             (40, 1, "/opt/gateway", pi[3]),  # Detached itself: could be either.
         ]
-        found = self.found(rows, {10: 10, 21: 20, 31: 30, 40: 40}, ports=[31])
+        found = self.found(rows, {10: 10, 21: 20, 31: 30, 35: 34, 40: 40}, ports=[31])
         self.assertEqual(
             found,
             {pi[1]: (True, "build.sh"), pi[2]: (False, "vite"), pi[3]: (False, "gateway")},
@@ -334,6 +423,8 @@ class Jobs(unittest.TestCase):
         for command, name in (
             ("bash TOKEN=secret", "bash"), ("python3 -c secret", "python3"),
             ("/a/b/$(x)", "a process"), ("", "a process"),
+            ("python3 sk-live-abc", "python3"), ("node https://u:p@x/key", "node"),
+            ("node build.mjs", "build.mjs"), ("bash bin/build", "build"), ("sh /x", "x"),
         ):
             self.assertEqual(workers.process_name(command), name)
 

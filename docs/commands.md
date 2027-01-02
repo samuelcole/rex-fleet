@@ -132,7 +132,7 @@ coordinators to get the new instructions.
 
 | Group | Meaning |
 | --- | --- |
-| Thinking | The model is working. |
+| Thinking | The model is working, or mail is on its way to it. |
 | Computing | A command is running, even if the worker's turn has ended, or you recorded `--computing`. |
 | Blocked | It waits for the reason you recorded, or for an answer to a prompt in its tab. |
 | Idle | Its turn ended, with no current reason. Record one, give it work or close it. |
@@ -144,8 +144,10 @@ any shell.
 Fleet can't know why a worker waits, so the coordinator records it with `wait`. Start
 the reason with `You` if it waits for the person. Text after a colon and a space becomes
 a detail, so `You: the sidebar` is listed under **You**. A reason shows only while the
-worker is idle. It lapses when the worker gets more work, including any mail that reaches
-it, or is reopened.
+worker's turn is over. It lapses when the worker gets more work, including any mail sent
+to it since (`--later` mail counts once it's due or read), or is reopened. So mail the
+worker first, and record the reason once its turn is over. Clear a `--computing` reason
+when its job ends.
 
 `workers --emoji 🤖` changes the emoji for this fleet. `workers --short app` shows
 `app-12` as `12`; `--short ''` turns that off.

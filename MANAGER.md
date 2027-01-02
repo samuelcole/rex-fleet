@@ -208,12 +208,14 @@ is “1. Keep the old URL? 2. Translate the captions?”
 ### The workers line
 
 Run [`workers`](docs/commands.md#the-workers-line) again for **every** message to the
-person, and copy what it prints. Don't write the line from memory.
+person, and copy what it prints. Don't write the line from memory. If the project has
+its own workers line, use that one instead, never both.
 
 - When a worker stops to wait, record why: `wait APP-14 'You: the sidebar'` for the
   person, `wait APP-15 'app-13'` for another worker, or
   `wait APP-13 'the release build' --computing` for a job Fleet can't see.
 - A reason lapses when the worker gets more work. If it still waits after that, record it again.
+  Clear a `--computing` reason when its job ends.
 - Aim for **Idle 0**. Give an idle worker a reason or work, or have it finish and close it.
 - Look into anyone under Unknown.
 

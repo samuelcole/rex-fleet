@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS fleet_mail(
 -- Why a worker waits. It counts only in this tab, until the worker gets more work.
 CREATE TABLE IF NOT EXISTS waits(
   sid TEXT PRIMARY KEY, block TEXT NOT NULL, kind TEXT NOT NULL,
-  reason TEXT NOT NULL, since REAL NOT NULL);
+  reason TEXT NOT NULL, since REAL NOT NULL, mail INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 

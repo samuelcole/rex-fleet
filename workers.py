@@ -13,6 +13,7 @@ from pathlib import Path
 GROUPS = ("Thinking", "Computing", "Blocked", "Idle", "Unknown")
 STEPS = ("message", "custom_message", "user", "assistant")
 PROMPT = "You: a prompt in its tab"
+SCRIPT = r"[^-=:][^=:]*(/[^=:/]+|\.(sh|py|rb|pl|[cm]?[jt]s))|/[^=:/]+"
 RUNNERS = r"(ba|da|z)?sh|[Pp]ython[\d.]*|node|perl|ruby|env|nohup"
 errors = (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.SubprocessError)
 
@@ -41,15 +42,23 @@ def seconds(stamp):
 
 
 def latest(entries):
-    """Whether a tool is running, and when the worker was last given something to do."""
-    newest, calls, done = None, set(), set()
+    """Whether the turn has ended or a tool is running, and when the worker was
+    last given something to do. Only Claude Code records the end of a turn."""
+    newest, calls, done, ended = None, set(), set(), None
     for entry in entries:
+        if entry.get("subtype") == "turn_duration" and ended is None:
+            ended = True
+        # Mail or a prompt that reached Claude Code during a turn.
+        if (entry.get("attachment") or {}).get("type") == "queued_command":
+            return bool(ended), bool(calls - done), seconds(entry["timestamp"])
         message = entry.get("message") or {}
         role, content = message.get("role"), message.get("content")
         blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
         # Claude Code also logs copies of its requests, which aren't steps.
         if entry.get("isSidechain") or entry.get("type") not in STEPS:
             continue
+        if ended is None:
+            ended = message.get("stop_reason") == "end_turn"
         if role == "toolResult":  # Pi
             done.add(message["toolCallId"])
         elif role == "user" and any(b.get("type") == "tool_result" for b in blocks):
@@ -61,8 +70,8 @@ def latest(entries):
             if reply == newest:
                 calls |= {b["id"] for b in blocks if b.get("type") in ("toolCall", "tool_use")}
         elif role == "user" or entry.get("type") == "custom_message":
-            return bool(calls - done), seconds(entry["timestamp"])
-    return bool(calls - done), 0
+            return bool(ended), bool(calls - done), seconds(entry["timestamp"])
+    return bool(ended), bool(calls - done), 0
 
 
 def transcript(fleet, sid):
@@ -75,7 +84,7 @@ def transcript(fleet, sid):
         if not (home / "projects").is_dir():
             raise ValueError("No Claude Code transcripts")
         found = list((home / "projects").glob(f"*/{token}.jsonl"))
-    return latest(backwards(max(found, key=os.path.getmtime))) if found else (False, 0)
+    return latest(backwards(max(found, key=os.path.getmtime))) if found else (False, False, 0)
 
 
 def opencode(fleet, sid, active):
@@ -96,14 +105,29 @@ def opencode(fleet, sid, active):
     return "Computing" if running else "Thinking", 0
 
 
-def tab_gone(block):
+def once(shared, key, look):
+    """Look something up for all workers. A failure counts too, so a hang costs one wait."""
+    if key not in shared:
+        try:
+            shared[key] = look()
+        except errors as exc:
+            shared[key] = exc
+    if isinstance(shared[key], Exception):
+        raise shared[key]
+    return shared[key]
+
+
+def tab_gone(block, shared):
     """True only if Rex says so. A tab with no session in it is worth a look."""
+    if "rex hung" in shared:
+        return False
     try:
         run = subprocess.run(
             ["rex", "block", "call", "-b", block, "process"],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.SubprocessError):
+        shared["rex hung"] = True
         return False
     return run.returncode != 0 and "not found" in run.stderr
 
@@ -116,11 +140,9 @@ def activity(fleet, sid, shared):
         except (FileNotFoundError, ConnectionRefusedError):
             return "offline", 0
     elif fleet.is_claude(sid):
-        if "claude" not in shared:
-            from claude_bridge import active
+        from claude_bridge import active
 
-            shared["claude"] = active(fleet.cmd)
-        listed = shared["claude"]
+        listed = once(shared, "claude", lambda: active(fleet.cmd))
         state = listed.get(sid, "unknown" if None in listed else "offline")
         if state == "offline":
             return state, 0
@@ -130,18 +152,18 @@ def activity(fleet, sid, shared):
             raise ValueError("Unknown Claude Code status")
         idle = state == "idle"
     else:
-        if "opencode" not in shared:
-            shared["opencode"] = fleet.api("/active")
-        return opencode(fleet, sid, shared["opencode"])
-    running, given = transcript(fleet, sid)
+        return opencode(fleet, sid, once(shared, "opencode", lambda: fleet.api("/active")))
+    ended, running, given = transcript(fleet, sid)
+    if ended and not idle and fleet.is_claude(sid):
+        return "ended", given  # Busy only with a background command or a subagent.
     return "idle" if idle else "Computing" if running else "Thinking", given
 
 
 def process_name(command):
-    """A program or script name. Never its arguments, which can hold secrets."""
+    """A program or script name. Never another argument, which can hold a secret."""
     words = command.split()
     name = os.path.basename(words[0]) if words else ""
-    if re.fullmatch(RUNNERS, name) and len(words) > 1 and not re.search("^-|=", words[1]):
+    if re.fullmatch(RUNNERS, name) and len(words) > 1 and re.fullmatch(SCRIPT, words[1]):
         name = os.path.basename(words[1])
     return name if re.fullmatch(r"[\w.+-]{1,40}", name) else "a process"
 
@@ -182,7 +204,7 @@ def jobs():
         owner = re.findall(
             r" REX_FLEET_(?:PI|CLAUDE)_SESSION=((?:pi|claude)_[0-9a-f-]{36})(?= |$)", command
         )
-        if owner:
+        if owner and "claude_bridge.py" not in command:  # Fleet's own hook.
             try:
                 leader = os.getsid(int(pid))
             except OSError:
@@ -208,33 +230,46 @@ def sort_out(fleet, row, shared):
     try:
         state, given = activity(fleet, sid, shared)
     except errors:
-        return None if tab_gone(block) else ("Unknown", "can't read it")
+        return None if tab_gone(block, shared) else ("Unknown", "can't read it")
     if state == "offline":
-        return None if tab_gone(block) else ("Unknown", "its session isn't answering")
+        return None if tab_gone(block, shared) else ("Unknown", "its session isn't answering")
     if state == "prompt":
         return "Blocked", PROMPT
-    if state != "idle":
+    if state not in ("idle", "ended"):
         return state, ""
-    if not (fleet.is_pi(sid) or fleet.is_claude(sid)) and tab_gone(block):
+    if not (fleet.is_pi(sid) or fleet.is_claude(sid)) and tab_gone(block, shared):
         return None  # OpenCode keeps a session without its tab.
     if fleet.db.execute("SELECT 1 FROM preclosed WHERE sid=? AND block=?", (sid, block)).fetchone():
         return "Idle", "ready to close"
     note = fleet.db.execute(
         "SELECT * FROM waits WHERE sid=? AND block=? AND since>=?", (sid, block, given)
     ).fetchone()
-    if note:
+    # Mail held by send --later hasn't reached the worker until it's due or read.
+    mail = fleet.db.execute(
+        """SELECT max(id) AS newest,
+                  max(CASE WHEN opened IS NULL THEN at END) AS unread FROM (
+             SELECT id,opened,coalesce(due,CAST(strftime('%s',created) AS REAL)) AS at
+             FROM messages LEFT JOIN later ON mail=id WHERE recipient=?)
+           WHERE opened IS NOT NULL OR at<=?""",
+        (sid, time.time()),
+    ).fetchone()
+    if note and (mail["newest"] or 0) <= note["mail"]:
         return note["kind"], note["reason"]
-    if "jobs" not in shared:
-        try:
-            shared["jobs"] = jobs()
-        except errors:
-            shared["jobs"] = None
-    if shared["jobs"] is None:
-        return "Idle", "can't check for background jobs"
-    sure, name = shared["jobs"].get(sid, (False, None))
+    if mail["unread"] and time.time() - mail["unread"] < 60:
+        return "Thinking", "mail on its way"
+    try:
+        sure, name = once(shared, "jobs", jobs).get(sid, (False, None))
+    except errors:
+        sure, name = False, None
+        if state == "idle":
+            return "Idle", "can't check for background jobs"
     if sure:
         return "Computing", name
-    return "Idle", f"{name} still running" if name else "no reason recorded"
+    if name:
+        return "Idle", f"{name} still running"
+    if state == "ended":
+        return "Thinking", ""  # Claude Code says it's busy, such as with a subagent.
+    return "Idle", "unread mail" if mail["unread"] else "no reason recorded"
 
 
 def setting(fleet, key, default):
@@ -291,9 +326,12 @@ def line(fleet, emoji=None, short=None):
 
 
 def wait(fleet, name, reason=None, computing=False):
-    reason = (reason or "").strip()
+    reason = re.sub(r"\s*:$", "", (reason or "").strip())
+    reason = re.sub(r"^you(?=:|$)", "You", reason, flags=re.IGNORECASE)
     if len(reason) > 80 or not reason.isprintable():
         raise SystemExit("Use a reason of up to 80 characters on one line")
+    if re.search(r"[*`\[\]<>\\]|^[:#]", reason):
+        raise SystemExit("Use plain words: no Markdown or links, and no colon at the start")
     if computing and not reason:
         raise SystemExit("Say what it's waiting for")
     with fleet.ownership_lock():
@@ -305,7 +343,8 @@ def wait(fleet, name, reason=None, computing=False):
         fleet.db.execute("DELETE FROM waits WHERE sid=?", (row["sid"],))
         if reason:
             fleet.db.execute(
-                "INSERT INTO waits VALUES(?,?,?,?,?)",
+                """INSERT INTO waits SELECT ?1,?2,?3,?4,?5,coalesce(max(id),0)
+                   FROM messages WHERE recipient=?1""",
                 (row["sid"], row["block"], "Computing" if computing else "Blocked", reason, time.time()),
             )
     print(f"{row['name']}: {reason}. This lapses when it next gets work." if reason else f"Cleared {row['name']}")
