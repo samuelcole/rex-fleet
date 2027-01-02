@@ -204,7 +204,7 @@ def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
         "The coordinator uses spawn TICKET MODEL DIRECTORY, then assign TICKET BRIEF. "
         "It may start tickets without asking the person each time. "
         "It follows the manager checklist that status names. "
-        "Only the person can park unfinished work. "
+        "Only the person can park or abandon unfinished work. "
         "Workers send coordinator MESSAGE. Use send --later for progress and results "
         "that need no reply, plain send for blockers and questions, and chain checks "
         "in one script. Sort tests that didn't pass into failed, not run and skipped. "

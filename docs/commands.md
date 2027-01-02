@@ -312,7 +312,7 @@ unknown coverage, not that any PR has closed.
 
 Fleet's `close` requires a successful fresh check if repositories are tracked.
 An open PR blocks pre-close for every worker linked to it, even after a
-transfer with `pr-own`. If the person parks the work, close the PR under the
+transfer with `pr-own`. If the person parks or abandons the work, close the PR under the
 project's rules; the remote branch can stay. After closure or merge, run
 `python3 fleet.py --fleet demo pr-release example/app#17` to confirm the
 closed state and remove the link. These commands never write to GitHub.

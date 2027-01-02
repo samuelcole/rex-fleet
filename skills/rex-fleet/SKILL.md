@@ -114,7 +114,7 @@ reserve time for integration and aim to return one merge-or-hold decision.
    Track each repository with `pr-track`, associate every open PR (including drafts)
    with an open session using `pr-own`, and check with `pr-check`. Workers must not
    pre-close while any of their PRs are open or unverifiable. Only the person can
-   park unfinished work. Then have the worker close its PR with project approval; the
+   park or abandon unfinished work. Then have the worker close its PR with project approval; the
    remote branch can stay.
    Confirm closure with `pr-release`. Only the worker records `pre-closed`,
    after project pre-close and its final handoff. Never close a session without that evidence.

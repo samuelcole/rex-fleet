@@ -30,7 +30,7 @@ author can be wrong. If a provider refuses, the change isn't reviewed: never dis
 brief to get it past a provider's filter.
 
 **Say which decisions are yours.** Write down what needs a person: merging, releasing,
-spending, installing, parking unfinished work. Approval for one doesn't cover the next.
+spending, installing, parking or abandoning unfinished work. Approval for one doesn't cover the next.
 Medium and big choices come to you before anything is built, with options, costs and a
 recommendation. Everything else should go ahead without you.
 

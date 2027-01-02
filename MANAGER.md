@@ -38,12 +38,12 @@ mentions an issue tracker or pull requests, use whatever the project has.
 ## Finish before starting
 
 **Aim for a handful of open sessions working on a handful of open PRs.** Agree on
-a number with the person. Above it, start nothing new: get open PRs merged, then
-close their sessions. An idle tab still costs attention.
+a number with the person. Above it, start no new tickets: get open PRs merged,
+then close their sessions. An idle tab still costs attention.
 
 - File new ideas in the backlog straight away. They don't jump the queue.
-- Finish what's started. Only the person can park unfinished work. If you suggest
-  it, say what's in the work and what would be lost.
+- Finish what's started. Only the person can park or abandon unfinished work.
+  Before you suggest it, find out what is in it and say what would be lost.
 - Never recommend moving work to a later release without its size and a concrete
   reason.
 - Agree how many review rounds a stubborn change gets. After that, take the
@@ -244,10 +244,10 @@ its own workers line, use that one instead, never both.
   since, ask again. Your own decisions go in ordinary mail, marked as yours.
 - Verify reports against the actual commit, artifact, log timestamps and
   exit codes. Read representative outputs and inspect screenshots for
-  visible changes. Record discrepancies and retries. Sort tests that didn't pass
-  into failed, not run and skipped. Read the combined results when changes overlap.
-  For a model you trust less, keep tasks small and checkable, and read the raw logs
-  yourself.
+  visible changes. Record discrepancies, retries and untested cases. Sort tests
+  that didn't pass into failed, not run and skipped. Read the combined results when
+  changes overlap. For a model you trust less, keep tasks small and checkable, and
+  read the raw logs yourself.
 - Give each PR a fresh reviewer that didn't work on it, from another vendor if you
   can. Keep that reviewer for the PR's rechecks, then close it. Have the author
   check findings against the code before fixing them.
@@ -273,7 +273,7 @@ transcript is not an owner.
 
 An open PR blocks the worker's pre-close even if approved or transferred.
 Transfer responsibility when needed, but don't assign work to the coordinator
-just to clear an alert. If the person parks the work, have the worker
+just to clear an alert. If the person parks or abandons the work, have the worker
 close the PR with whatever approval the project requires. Keep the remote
 branch if the work may resume. Record the head and restart instructions.
 After a merge or close, run `pr-release`. If a merge leaves the worker nothing
