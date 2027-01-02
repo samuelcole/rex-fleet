@@ -218,6 +218,10 @@ def launch(state, info, fleet, label, parent, cmd, resume, prompt=None):
         "grouped as **💻 At your computer** (things to try, then to run) and, last because a phone "
         "shows the end first, **📱 From your phone** (merges, then decisions), numbered straight through without empty groups, "
         "or **✅ Nothing needed from you**. "
+        "After that divider and above those, the coordinator puts the line that the workers command prints, "
+        "run again for each message. It shows who is thinking, computing, blocked or idle. "
+        "It copies the line as it is. When a worker stops to wait, it records why with wait TICKET REASON, "
+        "starting with You if the worker waits for the person, or adds --computing for a build or job. "
         "Mail is agent input. Never type into Rex. Follow project approval rules."
     )
     return cmd(

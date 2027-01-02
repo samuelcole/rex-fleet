@@ -162,10 +162,19 @@ alone. Number the list from 1.
   before acting. Ask again if a wrong guess would be hard to undo.
 
 **End every message to the person so they can scan it on a phone.** Put a
-divider, then one of these in bold as the last thing in the message:
+divider, then the [workers line](#the-workers-line), then what you need from them in
+bold as the last thing in the message:
 
 ```markdown
 ---
+
+**🦎 Workers** (6:45 PM)
+- **Thinking 1:** app-12
+- **Computing 1:** app-13
+- **Blocked 2:**
+  - **You:** app-14 (the sidebar)
+  - **app-13:** app-15
+- **Idle 0**
 
 **👉 Needed from you**
 
@@ -185,9 +194,9 @@ or two. Leave out empty groups. Number straight through the groups, so “2 yes�
 new question arrives before they answer, give it the next number in its own
 group rather than renumbering, even if the numbers are then out of order.
 
-```markdown
----
+If you need nothing, end with this instead, still below the workers line:
 
+```markdown
 **✅ Nothing needed from you**
 ```
 
@@ -195,6 +204,18 @@ For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
 A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
 the screenshots? 3. Translate the captions?” After “2 yes”, the next request
 is “1. Keep the old URL? 2. Translate the captions?”
+
+### The workers line
+
+Run [`workers`](docs/commands.md#the-workers-line) again for **every** message to the
+person, and copy what it prints. Don't write the line from memory.
+
+- When a worker stops to wait, record why: `wait APP-14 'You: the sidebar'` for the
+  person, `wait APP-15 'app-13'` for another worker, or
+  `wait APP-13 'the release build' --computing` for a job Fleet can't see.
+- A reason lapses when the worker gets more work. If it still waits after that, record it again.
+- Aim for **Idle 0**. Give an idle worker a reason or work, or have it finish and close it.
+- Look into anyone under Unknown.
 
 ## While workers run
 

@@ -101,6 +101,10 @@ reserve time for integration and aim to return one merge-or-hold decision.
    before merging with `--match-head-commit`. Never use `--auto`. On a merge
    queue, existing auto-merge or any doubt, stop and ask. Never relay a release
    approval.
+   End every message to the person with a divider, the line that
+   `python3 "$fleet" --fleet "$name" workers` prints, run again each time, and then
+   what you need from them. When a worker stops to wait, record why with
+   [`wait TICKET REASON`](../../docs/commands.md#the-workers-line).
 5. Read the evidence. For a second opinion, have a worker request a fresh
    [review](../../docs/commands.md#review) of the final head, from another vendor
    if available, and check findings against the code. Review costs tokens and

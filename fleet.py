@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pulls
+import workers
 
 here = Path(__file__).resolve()
 fleet_name = "default"
@@ -77,6 +78,11 @@ CREATE TABLE IF NOT EXISTS later(
 -- Mail from another fleet's coordinator, in the database of the fleet that got it.
 CREATE TABLE IF NOT EXISTS fleet_mail(
   mail INTEGER PRIMARY KEY REFERENCES messages(id), fleet TEXT NOT NULL);
+-- Why a worker waits. It counts only in this tab, until the worker gets more work.
+CREATE TABLE IF NOT EXISTS waits(
+  sid TEXT PRIMARY KEY, block TEXT NOT NULL, kind TEXT NOT NULL,
+  reason TEXT NOT NULL, since REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -1656,6 +1662,10 @@ def status():
         print(*row)
 
 
+def show_workers(emoji=None, short=None):
+    workers.line(sys.modules[__name__], emoji, short)
+
+
 def status_held():
     for row in db.execute(
         """SELECT name,count(*) FROM later JOIN messages ON id=mail
@@ -1720,6 +1730,8 @@ for action, fields, fn, about in [
     ("doctor", "", None, "check this machine's setup without changing anything"),
     ("fleets", "", fleets, "list the fleets on this machine"),
     ("status", "", status, "show sessions, models, tabs and recent mail"),
+    ("workers", "emoji short", show_workers, "print who is thinking, computing, blocked or idle, for a message to the person"),
+    ("wait", "name reason computing", lambda *args: workers.wait(sys.modules[__name__], *args), "record why an idle worker waits, or clear it"),
     ("pr-track", "names", lambda repos: pulls.track(sys.modules[__name__], repos), "track OWNER/REPO repositories for this fleet"),
     ("pr-own", "name names", lambda name, refs: pulls.own(sys.modules[__name__], name, refs), "give an open session responsibility for OWNER/REPO#NUMBER references"),
     ("pr-release", "reference", lambda ref: pulls.release(sys.modules[__name__], ref), "release a closed or merged OWNER/REPO#NUMBER"),
@@ -1823,6 +1835,30 @@ for action, fields, fn, about in [
                 help="default: same as coordinator, except Pi's claude-code/MODEL starts native Claude Code",
             )
             continue
+        if field in ("emoji", "short"):
+            sub.add_argument(
+                "--" + field,
+                help="coordinator: " + (
+                    "the emoji this fleet's line starts with (default: 🦎)"
+                    if field == "emoji"
+                    else "drop this prefix, so app shows app-12 as 12"
+                ),
+            )
+            continue
+        if field == "computing":
+            sub.add_argument(
+                "--computing",
+                action="store_true",
+                help="it waits for a build or job, not for a decision or another worker",
+            )
+            continue
+        if action == "wait" and field == "reason":
+            sub.add_argument(
+                "reason",
+                nargs="?",
+                help="such as 'You: the sidebar' or 'app-12'; leave out to clear",
+            )
+            continue
         if field == "later":
             sub.add_argument(
                 "--later",
@@ -1917,7 +1953,7 @@ if __name__ == "__main__":
         (os.getenv("REX_FLEET_PI_SESSION") or os.getenv("REX_FLEET_CLAUDE_SESSION"))
         and fleet_name != os.getenv("REX_FLEET")
         and args.action
-        not in ("status", "pi-start", "pi-resume", "claude-start", "claude-resume")
+        not in ("status", "workers", "pi-start", "pi-resume", "claude-start", "claude-resume")
     ):
         fail(f"this session belongs to fleet {os.getenv('REX_FLEET')}; use that name")
     me = (
@@ -1931,6 +1967,7 @@ if __name__ == "__main__":
         claude_start,
         claude_resume,
         status,
+        show_workers,
     ):
         if args.action == "register":
             fail(
@@ -1939,7 +1976,7 @@ if __name__ == "__main__":
             )
         fail(
             f"{args.action} runs inside a fleet session. Ask the manager to run it. "
-            "From a plain shell, try status"
+            "From a plain shell, try status or workers"
         )
     os.umask(0o077)
     state = registry(fleet_name, Path.home() / ".local/share/rex-fleet")

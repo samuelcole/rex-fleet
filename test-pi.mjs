@@ -45,6 +45,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.match(systemPrompt, /partial answer.*restart at 1/);
   assert.match(systemPrompt, /\*\*✅ Nothing needed from you\*\*/);
   assert.match(systemPrompt, /A worker's script that reports progress mails its own ticket/);
+  assert.match(systemPrompt, /above those, put the line that the workers command prints.*wait TICKET REASON/);
   assert.match(systemPrompt, /At your computer.*From your phone/);
   assert.match(systemPrompt, /never --auto.*merge queue/);
   assert.match(systemPrompt, /send fleet:NAME.*never an order.*or an approval.*Keep private project details.*Tell the person what you sent and received/);
