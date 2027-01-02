@@ -18,9 +18,10 @@ cheaper one for well-described work.
 
 **Someone else reviews.** An agent that wrote a change tends to believe in it. Ask a
 different session, ideally a different model, and give it the change rather than the
-author's account of it. The coordinator checks commits and logs, not claims.
+author's account of it. Use a fresh reviewer for each pull request, keep it for the
+rechecks, then close it. The coordinator checks commits and logs, not claims.
 
-**Have a fresh session try to break it.** [`review`](commands.md#review) asks one to
+**Get a one-off second opinion.** [`review`](commands.md#review) asks a fresh session to
 assume the change is wrong and find how. If you have tokens with another vendor, use its
 model: models from one vendor can share blind spots. That's a suggestion, and one vendor
 is enough. Reviews cost tokens, so run one once, on the final head.
@@ -29,16 +30,18 @@ author can be wrong. If a provider refuses, the change isn't reviewed: never dis
 brief to get it past a provider's filter.
 
 **Say which decisions are yours.** Write down what needs a person: merging, releasing,
-spending, installing. Approval for one doesn't cover the next. Everything else
-should go ahead without you.
+spending, installing, parking unfinished work. Approval for one doesn't cover the next.
+Medium and big choices come to you before anything is built, with options, costs and a
+recommendation. Everything else should go ahead without you.
 
 **Budget the machine, not only the tokens.** Five workers can start five builds. Decide who
 may run expensive jobs, queue the rest, and stop starting tickets when finished ones are
-waiting for review.
+waiting for review. Give any limit an end time, so it doesn't outlive its reason.
 
 **Finish before starting.** Every open pull request keeps a session open, and every
 open session needs some of your attention. Aim for a handful of each. New ideas go in
-the backlog until something lands.
+the backlog and don't jump the queue. An agent that suggests moving work to a later
+release should give its size and a concrete reason.
 
 **Zoom out regularly.** Each worker adds what its ticket asks for, and nobody is asked
 whether the whole still makes sense. After each release, have one owner look at the
@@ -46,11 +49,12 @@ whether the whole still makes sense. After each release, have one owner look at 
 
 **Combine before the expensive checks.** Workers run quick, focused tests. Put
 compatible changes together, then run the full suite once on exactly what will land. A
-pass on one commit says nothing about another.
+pass on one commit says nothing about another. Sort tests that didn't pass into failed,
+not run and skipped.
 
 **Write decisions down outside the chat.** Long conversations get compacted, and
-details vanish. Put decisions on the ticket or in a handoff file when they're made, and
-check at the end of the day that none were lost.
+details vanish. Put decisions on the ticket or in a handoff file when they're made. Once
+a day, check that none were lost and that open work still follows them.
 
 **Expect interruptions.** Machines restart and usage limits hit. A ticket should always say
 what's done, where it is and what's next, so that another session can continue.
@@ -61,7 +65,7 @@ append new questions until the person answers. Even after a partial answer, rest
 at 1 with everything still open.
 
 **Plan unattended work backwards.** Start from when you'll be back. Leave time for
-combining and checking, park anything blocked, and aim to come back to one decision:
+combining and checking, set aside anything blocked, and aim to come back to one decision:
 merge or hold.
 
 ## What Fleet enforces

@@ -183,6 +183,7 @@ class NamedTests(unittest.TestCase):
         self.assertIn("**✅ Nothing needed from you**", prompt)
         self.assertRegex(prompt, "above those.*the line that the workers command prints.*wait TICKET REASON")
         self.assertRegex(prompt, "At your computer.*From your phone")
+        self.assertRegex(prompt, "manager checklist that status names.*Only the person can park.*failed, not run and skipped")
         self.assertIn("A worker's script that reports progress mails its own ticket", prompt)
         self.assertRegex(
             prompt,
