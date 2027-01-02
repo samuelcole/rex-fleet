@@ -19,6 +19,7 @@ running in the background except the sessions themselves, unless you turn on
 | `pulls.py` | [PR ownership](commands.md#pull-request-ownership), GitHub inventory and session checks |
 | `pi_bridge.py`, `pi-fleet.ts` | Open Pi sessions, and deliver mail inside them |
 | `claude_bridge.py` | Open Claude Code sessions, and the hook that wakes them |
+| `workers.py` | [The workers line](commands.md#the-workers-line), from session status, transcripts and processes |
 | `keeper.py` | [`start`](start.md): reopen the manager, and keep its watchers running |
 | `sweep.py`, `idle.py` | Optional [reminders](sweeps.md) and [capacity checks](capacity.md) |
 | `doctor.py` | The read-only setup check |

@@ -10,6 +10,7 @@ one. `--fleet NAME` goes before the command. You can set `REX_FLEET` instead.
 | `doctor` | Check this machine's setup. Changes nothing. |
 | `fleets` | List the fleets on this machine. |
 | `status` | Show session IDs, models, activity and recorded tabs. Inside a session, also its recent mail. |
+| `workers` | Print [the workers line](#the-workers-line): who is thinking, computing, blocked or idle. |
 | `pi-start MODEL DIRECTORY` | Start a fleet with a Pi coordinator. Needs `--fleet`. |
 | `claude-start MODEL DIRECTORY` | Start a fleet with a Claude Code coordinator. Needs `--fleet`. |
 | `--prompt-file FILE` | Add to `pi-start` or `claude-start` to give the coordinator its first prompt, so it starts work. |
@@ -32,6 +33,8 @@ shows the ID.
 | `pr-relays OWNER/REPO on` or `off` | Coordinator: opt a tracked repository into merge relays or turn them off (default). |
 | `merge-answer TICKET OWNER/REPO#NUMBER SHA ANSWERED_AT 'question' 'reply'` | [Relay one exact merge](#one-merge) to the PR owner. |
 | `merge-withdraw OWNER/REPO#NUMBER` | Coordinator: record a stop, even before the first relay. |
+| `wait TICKET 'reason' [--computing]` | Coordinator: record why an idle worker waits. Without a reason, clear it. |
+| `workers --emoji 🤖 --short app` | Coordinator: change [the workers line](#the-workers-line) for this fleet. |
 | `send NAME 'message'` | Send mail to a ticket or to `coordinator`. During a pending [shift](#change-coordinators), the coordinator can also send to `successor`. The coordinator can send to [another fleet's](#message-another-fleet) with `fleet:NAME`. A session can also send to itself, to wake itself from a background script. |
 | `send --later NAME 'message'` | Send mail that needs no reply. [Wait for another turn](how-it-works.md#held-mail) for up to five minutes by default. |
 | `broadcast 'message' APP-12 APP-13` | Send to several workers with open tabs, in order. Some may get it even if a later one fails. |
@@ -112,6 +115,53 @@ The mail is stored in the receiving fleet, so its number belongs to that fleet a
 sender can't use `notify` on it. If that fleet's sessions were opened before this
 existed, it still gets the message, with the same limits written in it. Reopen both
 coordinators to get the new instructions.
+
+## The workers line
+
+`workers` prints a short list for the end of each message to the person:
+
+```markdown
+**🦎 Workers** (6:45 PM)
+- **Thinking 1:** app-12
+- **Computing 2:** app-13, app-16 (ctest)
+- **Blocked 2:**
+  - **You:** app-14 (the sidebar)
+  - **app-13:** app-15
+- **Idle 1:** app-17 (ready to close)
+```
+
+| Group | Meaning |
+| --- | --- |
+| Thinking | The model is working, or mail is on its way to it. |
+| Computing | A command is running, even if the worker's turn has ended, or you recorded `--computing`. |
+| Blocked | It waits for the reason you recorded, or for an answer to a prompt in its tab. |
+| Idle | Its turn ended, with no current reason. Record one, give it work or close it. |
+| Unknown | Fleet can't read it, or its tab is open with no session answering. Shown only if there are any. |
+
+Workers whose tab has closed are left out. The command changes no worker, and works from
+any shell.
+
+Fleet can't know why a worker waits, so the coordinator records it with `wait`. Start
+the reason with `You` if it waits for the person. Text after a colon and a space becomes
+a detail, so `You: the sidebar` is listed under **You**. A reason shows only while the
+worker's turn is over. It lapses when the worker gets more work, including any mail sent
+to it since (`--later` mail counts once it's due or read), or is reopened. So mail the
+worker first, and record the reason once its turn is over. Clear a `--computing` reason
+when its job ends.
+
+`workers --emoji 🤖` changes the emoji for this fleet. `workers --short app` shows
+`app-12` as `12`; `--short ''` turns that off.
+
+Limits:
+
+- **Background jobs:** Fleet finds commands that a worker's shell left running. One that
+  serves a port or detached itself might be a leftover server, so the worker stays Idle
+  with the process named. macOS hides the details of its own programs, so Fleet misses a
+  job made only of those, such as a `/bin/bash` script that only runs `sleep`. Record
+  these with `--computing`.
+- **Subagents:** a worker waiting for its own subagent shows as Computing.
+- **Pi prompts:** Fleet can't see a dialog in a Pi tab, so that worker shows as busy.
+- **OpenCode:** background jobs aren't checked.
 
 ## Delegating a ticket
 

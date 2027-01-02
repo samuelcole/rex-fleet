@@ -181,6 +181,7 @@ class NamedTests(unittest.TestCase):
         self.assertIn("all open questions together", prompt)
         self.assertRegex(prompt, "partial answer.*restarts at 1")
         self.assertIn("**✅ Nothing needed from you**", prompt)
+        self.assertRegex(prompt, "above those.*the line that the workers command prints.*wait TICKET REASON")
         self.assertRegex(prompt, "At your computer.*From your phone")
         self.assertIn("A worker's script that reports progress mails its own ticket", prompt)
         self.assertRegex(
