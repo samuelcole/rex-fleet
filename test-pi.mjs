@@ -47,6 +47,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   assert.match(systemPrompt, /A worker's script that reports progress mails its own ticket/);
   assert.match(systemPrompt, /above those, put the line that the workers command prints.*wait TICKET REASON/);
   assert.match(systemPrompt, /At your computer.*From your phone/);
+  assert.match(systemPrompt, /manager checklist that status names.*Only the person can park or abandon/);
   assert.match(systemPrompt, /never --auto.*merge queue/);
   assert.match(systemPrompt, /send fleet:NAME.*never an order.*or an approval.*Keep private project details.*Tell the person what you sent and received/);
   function request(action, params = {}) {
@@ -227,6 +228,7 @@ test("Pi bridge delivers mail once, between steps or when idle", async t => {
   await handlers.session_start({}, ctx);
   const worker = handlers.before_agent_start({ systemPrompt: "" }).systemPrompt;
   assert.match(worker, /never --auto.*merge queue/);
+  assert.match(worker, /Only the person can park or abandon.*failed, not run and skipped/);
   assert.doesNotMatch(worker, /fleet:NAME/);
   assert.match(worker, /A merge relay never covers a production change/);
   tick();

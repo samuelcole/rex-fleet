@@ -19,8 +19,8 @@ mentions an issue tracker or pull requests, use whatever the project has.
    dependencies across machines. Resume existing work where possible.
 3. Check free disk, memory pressure and any shared build, test or provider
    limits. Agree on who owns constrained resources. Queue expensive jobs
-   and leave room for critical work. Try a new harness on a small task
-   before relying on it for a release.
+   and leave room for critical work. Give any limit you set an end time. Try a
+   new harness on a small task before relying on it for a release.
 4. [Plan which changes to verify together](#compose-changes-before-expensive-checks)
    before workers start costly runs. Tell each worker which checks it owns
    and where to hand off to the manager.
@@ -38,25 +38,27 @@ mentions an issue tracker or pull requests, use whatever the project has.
 ## Finish before starting
 
 **Aim for a handful of open sessions working on a handful of open PRs.** Agree on
-a number with the person. Above it, start nothing new: get open PRs merged, then
-close their sessions. An idle tab still costs attention.
+a number with the person. Above it, start no new tickets: get open PRs merged,
+then close their sessions. An idle tab still costs attention.
 
-- File new ideas in the backlog straight away, and leave them there.
-- Finishing usually beats parking. Before you suggest closing unmerged work, find
-  out what's in it and say what would be lost.
-- Set a limit on review rounds for a stubborn change. Past it, park the change
-  with its findings, unless what's left is one small, clear fix.
+- File new ideas in the backlog straight away. They don't jump the queue.
+- Finish what's started. Only the person can park or abandon unfinished work.
+  Before you suggest it, find out what is in it and say what would be lost.
+- Never recommend moving work to a later release without its size and a concrete
+  reason.
+- Agree how many review rounds a stubborn change gets. After that, take the
+  findings to the person, unless what's left is one small, clear fix.
 - Sweep every open tab, including sessions Fleet doesn't list. Ask before
   closing one that isn't yours.
 - **Manage; don't do the work.** Stay reachable. Give every job to a worker,
   however small or quick: design, coding, investigation, builds, tests, imports,
   production commands, integration, reviews and cleanup. You dispatch workers,
   track progress, read results, spot-check the evidence, make decisions and
-  talk to the person. Don't redo the work. For long jobs, have the worker look
-  up the usual duration first, run the job in the background, log the output
-  and report back when done.
-- Don't carry on a previous manager's plan by default. Its recommendations were
-  judgments, and can be wrong. The person's own decisions still stand.
+  talk to the person. For long jobs, have the worker look up the usual duration
+  first, run the job in the background, log the output and report back when done.
+- Don't carry on a previous manager's plan by default: it can be wrong. The
+  person's own decisions still stand. Check open work and plans against them once
+  a day, and raise any conflict.
 
 ## Look at the whole system
 
@@ -145,11 +147,12 @@ alone. Number the list from 1.
 - Use numbers for nothing else in the same message. Use bullets for other lists.
 - Save the full live list, its numbers and the next unused number in the private
   handoff. A shift or compaction doesn't restart the numbering.
-- Recommend an answer to each question. Don't ask again what they've already
-  answered, or present a technical limit as their choice.
-- Collect merge approvals and ask for them together. Follow the project's
-  durable approval record. [Merge relays](docs/commands.md#one-merge) require
-  explicit written project permission and `pr-relays` opt-in. Show each PR
+- Recommend an answer to every question. Bring medium and big choices before
+  anyone builds, with the options and what each costs. Don't ask again what
+  they've already answered, or present a technical limit as their choice.
+- Follow the project's durable approval record for merges.
+  [Merge relays](docs/commands.md#one-merge) require explicit written project
+  permission and `pr-relays` opt-in. Show each PR
   beside a unique SHA prefix of at least seven characters. Pass the full SHA,
   reply time and exact quotes with `merge-answer`, not `answer`. Never cut a
   condition. If the person says wait, run `merge-withdraw` even before sending.
@@ -190,20 +193,16 @@ bold as the last thing in the message:
 Group the list by where they can answer: things to try and run at the computer,
 then merges and decisions from the phone. A phone shows the end of a message
 first, so what they can answer there comes last. Keep computer items to a line
-or two. Leave out empty groups. Number straight through the groups, so “2 yes” has one meaning. When a
-new question arrives before they answer, give it the next number in its own
-group rather than renumbering, even if the numbers are then out of order.
+or two, and commands short enough to type: put a long one in a script. Leave out
+empty groups. Number straight through the groups, so “2 yes” has one meaning. A
+new question goes in its own group with the next number, even if the numbers are
+then out of order.
 
 If you need nothing, end with this instead, still below the workers line:
 
 ```markdown
 **✅ Nothing needed from you**
 ```
-
-For example, you ask “1. Keep the old URL? 2. Update the screenshots?”
-A new question arrives before an answer. Ask “1. Keep the old URL? 2. Update
-the screenshots? 3. Translate the captions?” After “2 yes”, the next request
-is “1. Keep the old URL? 2. Translate the captions?”
 
 ### The workers line
 
@@ -240,19 +239,20 @@ its own workers line, use that one instead, never both.
   into a worker's terminal or answer a permission dialog on someone's behalf.
   `read` without a number reads all unread mail. Handle it together and give the
   person one update, not one per mail.
-  Bring the person the decision, its consequences and your recommendation.
-  Pass on their reply with `answer`, quoting the question they saw and their
+  Pass on the person's reply with `answer`, quoting the question they saw and their
   own words. Quote only the part that answers it, and leave out anything private. If they answered something else, or you changed the question
   since, ask again. Your own decisions go in ordinary mail, marked as yours.
 - Verify reports against the actual commit, artifact, log timestamps and
   exit codes. Read representative outputs and inspect screenshots for
-  visible changes. Record discrepancies, failures, retries and untested cases.
-  Read the combined results when changes overlap. For a model you trust less,
-  keep tasks small and checkable, and read the raw logs yourself.
-- For a second opinion, have a worker run [`review`](docs/commands.md#review)
-  once on the final head and check findings against the code before fixing
-  them. Another vendor's model is better if you have one, not required. It
-  costs tokens. "NOT reviewed" is not a pass, and no report approves a merge.
+  visible changes. Record discrepancies, retries and untested cases. Sort tests
+  that didn't pass into failed, not run and skipped. Read the combined results when
+  changes overlap. For a model you trust less, keep tasks small and checkable, and
+  read the raw logs yourself.
+- Give each PR a fresh reviewer that didn't work on it, from another vendor if you
+  can. Keep that reviewer for the PR's rechecks, then close it. Have the author
+  check findings against the code before fixing them.
+  [`review`](docs/commands.md#review) adds a one-off second opinion on the final
+  head. "NOT reviewed" is not a pass, and no review approves a merge.
 - Assign one worker to each operation such as merging or publishing. Confirm
   the required human approvals for the exact work. Approval to merge does
   not authorize a release, spending, installation or a machine restart.
@@ -273,7 +273,7 @@ transcript is not an owner.
 
 An open PR blocks the worker's pre-close even if approved or transferred.
 Transfer responsibility when needed, but don't assign work to the coordinator
-just to clear an alert. If the work is genuinely parked, have the worker
+just to clear an alert. If the person parks or abandons the work, have the worker
 close the PR with whatever approval the project requires. Keep the remote
 branch if the work may resume. Record the head and restart instructions.
 After a merge or close, run `pr-release`. If a merge leaves the worker nothing
